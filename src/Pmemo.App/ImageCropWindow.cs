@@ -31,7 +31,7 @@ public sealed class ImageCropWindow : Window
         _frameWidth = Math.Max(45, frameWidth);
         _frameHeight = Math.Max(35, frameHeight);
 
-        var crop = Normalize(initialCrop ?? CenterCrop(), source.PixelWidth, source.PixelHeight);
+        var crop = Normalize(initialCrop ?? TopLeftCrop(), source.PixelWidth, source.PixelHeight);
         _scale = Math.Max(_frameWidth / crop.Width, _frameHeight / crop.Height);
         var renderedW = source.PixelWidth * _scale;
         var renderedH = source.PixelHeight * _scale;
@@ -59,7 +59,9 @@ public sealed class ImageCropWindow : Window
         cancel.Click += (_, _) => DialogResult = false;
         var ok = new Button { Content = "OK", MinWidth = 76, Height = 30, IsDefault = true, Margin = new Thickness(6, 0, 0, 0) };
         ok.Click += (_, _) => { SelectedCrop = GetCrop(); DialogResult = SelectedCrop.HasValue; };
-        buttons.Children.Add(cancel); buttons.Children.Add(ok);
+        var reset = new Button { Content = "位置をリセット", MinWidth = 112, Height = 30, Margin = new Thickness(6, 0, 0, 0) };
+        reset.Click += (_, _) => ResetImagePosition();
+        buttons.Children.Add(reset); buttons.Children.Add(cancel); buttons.Children.Add(ok);
         DockPanel.SetDock(buttons, Dock.Right);
         footer.Children.Add(buttons);
         footer.Children.Add(new TextBlock
@@ -112,17 +114,28 @@ public sealed class ImageCropWindow : Window
         };
     }
 
-    private Int32Rect CenterCrop()
+    private Int32Rect TopLeftCrop()
     {
         var ratio = _frameWidth / _frameHeight;
         var sourceRatio = (double)_source.PixelWidth / _source.PixelHeight;
         if (sourceRatio > ratio)
         {
-            var w = Math.Max(1, (int)Math.Round(_source.PixelHeight * ratio));
-            return new Int32Rect((_source.PixelWidth - w) / 2, 0, w, _source.PixelHeight);
+            var width = Math.Max(1, (int)Math.Round(_source.PixelHeight * ratio));
+            return new Int32Rect(0, 0, width, _source.PixelHeight);
         }
-        var h = Math.Max(1, (int)Math.Round(_source.PixelWidth / ratio));
-        return new Int32Rect(0, (_source.PixelHeight - h) / 2, _source.PixelWidth, h);
+        var height = Math.Max(1, (int)Math.Round(_source.PixelWidth / ratio));
+        return new Int32Rect(0, 0, _source.PixelWidth, height);
+    }
+
+    private void ResetImagePosition()
+    {
+        var crop = TopLeftCrop();
+        _scale = Math.Max(_frameWidth / crop.Width, _frameHeight / crop.Height);
+        _imageLeft = _frameLeft;
+        _imageTop = _frameTop;
+        _image.Width = _source.PixelWidth * _scale;
+        _image.Height = _source.PixelHeight * _scale;
+        UpdateImage();
     }
 
     private static Int32Rect Normalize(Int32Rect r, int w, int h)
