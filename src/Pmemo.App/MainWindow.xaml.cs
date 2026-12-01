@@ -151,15 +151,23 @@ public partial class MainWindow : Window
         {
             try
             {
-                var image = new Image { Stretch = Stretch.UniformToFill };
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.StreamSource = new MemoryStream(Convert.FromBase64String(block.ImageBase64));
-                bitmap.EndInit();
-                bitmap.Freeze();
-                image.Source = bitmap;
-                grid.Children.Add(image);
+                var bitmap = LoadImage(block);
+                BitmapSource displaySource = bitmap;
+                var hasCrop = block.CropX.HasValue && block.CropY.HasValue &&
+                              block.CropWidth.HasValue && block.CropHeight.HasValue &&
+                              block.CropWidth.Value > 0 && block.CropHeight.Value > 0;
+                if (hasCrop)
+                {
+                    var crop = new Int32Rect(block.CropX!.Value, block.CropY!.Value,
+                        block.CropWidth!.Value, block.CropHeight!.Value);
+                    if (crop.X >= 0 && crop.Y >= 0 && crop.Right <= bitmap.PixelWidth && crop.Bottom <= bitmap.PixelHeight)
+                    {
+                        var cropped = new CroppedBitmap(bitmap, crop);
+                        cropped.Freeze();
+                        displaySource = cropped;
+                    }
+                }
+                grid.Children.Add(new Image { Stretch = hasCrop ? Stretch.Fill : Stretch.UniformToFill, Source = displaySource });
             }
             catch { grid.Children.Add(new TextBlock { Text = "画像を表示できません", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }); }
         }
@@ -219,12 +227,23 @@ public partial class MainWindow : Window
     private void Block_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement element || element.Tag is not Guid id) return;
-        if (e.ClickCount == 2 && FindBlock(id).Kind == "Text")
+        if (e.ClickCount == 2)
         {
-            Select(id);
-            EditText(FindBlock(id));
-            e.Handled = true;
-            return;
+            var clickedBlock = FindBlock(id);
+            if (clickedBlock.Kind == "Text")
+            {
+                Select(id);
+                EditText(clickedBlock);
+                e.Handled = true;
+                return;
+            }
+            if (clickedBlock.Kind == "Image")
+            {
+                Select(id);
+                EditImage(clickedBlock);
+                e.Handled = true;
+                return;
+            }
         }
         Select(id);
         _dragSnapshot = JsonSerializer.Serialize(_document);
@@ -274,6 +293,48 @@ public partial class MainWindow : Window
     }
 
     private BlockModel FindBlock(Guid id) => _document.Blocks.First(b => b.Id == id);
+
+    private static BitmapImage LoadImage(BlockModel block)
+    {
+        if (string.IsNullOrWhiteSpace(block.ImageBase64))
+            throw new InvalidDataException("画像データがありません。");
+        var bitmap = new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+        bitmap.StreamSource = new MemoryStream(Convert.FromBase64String(block.ImageBase64));
+        bitmap.EndInit();
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private void EditImage(BlockModel block)
+    {
+        try
+        {
+            var bitmap = LoadImage(block);
+            Int32Rect? initialCrop = null;
+            if (block.CropX.HasValue && block.CropY.HasValue &&
+                block.CropWidth.HasValue && block.CropHeight.HasValue &&
+                block.CropWidth.Value > 0 && block.CropHeight.Value > 0)
+                initialCrop = new Int32Rect(block.CropX.Value, block.CropY.Value, block.CropWidth.Value, block.CropHeight.Value);
+
+            var editor = new ImageCropWindow(bitmap, block.Width, block.Height, initialCrop) { Owner = this };
+            if (editor.ShowDialog() != true || editor.SelectedCrop is not Int32Rect crop) return;
+
+            PushUndo();
+            block.CropX = crop.X;
+            block.CropY = crop.Y;
+            block.CropWidth = crop.Width;
+            block.CropHeight = crop.Height;
+            RenderBlocks();
+            Select(block.Id);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"画像トリミング編集を開けませんでした。\\n{ex.Message}",
+                "画像編集エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
 
     private void EditText(BlockModel block)
     {
