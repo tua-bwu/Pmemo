@@ -35,10 +35,14 @@ public partial class TextEditorWindow : Window
     private readonly List<FontItem> _fonts;
     private Brush? _textColor = Brushes.Red;
     private Brush? _highlightColor = Brushes.Yellow;
+    private readonly int _initialCaretOffset;
 
-    public TextEditorWindow(FlowDocument document)
+    public int CaretOffset { get; private set; }
+
+    public TextEditorWindow(FlowDocument document, int caretOffset = int.MaxValue)
     {
         InitializeComponent();
+        _initialCaretOffset = caretOffset;
 
         // 日本語Windowsでの表示名（ＭＳ 明朝、游ゴシックなど）で並べる
         var japanese = XmlLanguage.GetLanguage("ja-jp");
@@ -58,12 +62,12 @@ public partial class TextEditorWindow : Window
         BoldButton.Click += (_, _) => Execute(EditingCommands.ToggleBold);
         ItalicButton.Click += (_, _) => Execute(EditingCommands.ToggleItalic);
         UnderlineButton.Click += (_, _) => Execute(EditingCommands.ToggleUnderline);
-        StrikeButton.Click += (_, _) => ToggleStrikethrough();
-        SubscriptButton.Click += (_, _) => ToggleBaseline(BaselineAlignment.Subscript);
-        SuperscriptButton.Click += (_, _) => ToggleBaseline(BaselineAlignment.Superscript);
-        LeftButton.Click += (_, _) => Execute(EditingCommands.AlignLeft);
-        CenterButton.Click += (_, _) => Execute(EditingCommands.AlignCenter);
-        RightButton.Click += (_, _) => Execute(EditingCommands.AlignRight);
+
+
+
+
+
+
 
         ColorButton.Click += (_, _) => Apply(TextElement.ForegroundProperty, _textColor);
         HighlightButton.Click += (_, _) => Apply(TextElement.BackgroundProperty, _highlightColor);
@@ -81,16 +85,26 @@ public partial class TextEditorWindow : Window
         });
 
         // カーソル位置の書式をツールバーに反映する
-        Editor.SelectionChanged += (_, _) => SyncToolbar();
-        Editor.TextChanged += (_, _) => SyncToolbar();
+        Editor.SelectionChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
+        Editor.TextChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
         OkButton.Click += (_, _) => DialogResult = true;
         Loaded += (_, _) =>
         {
+            var position = _initialCaretOffset == int.MaxValue
+                ? Editor.Document.ContentEnd
+                : Editor.Document.ContentStart.GetPositionAtOffset(Math.Max(0, _initialCaretOffset), LogicalDirection.Forward)
+                    ?? Editor.Document.ContentEnd;
+            Editor.CaretPosition = position;
             Editor.Focus();
-            Editor.CaretPosition = Editor.Document.ContentEnd;
-            Editor.ScrollToEnd();
+            Editor.ScrollToVerticalOffset(Editor.VerticalOffset);
             SyncToolbar();
+            UpdateCaretOffset();
         };
+    }
+
+    private void UpdateCaretOffset()
+    {
+        CaretOffset = new TextRange(Editor.Document.ContentStart, Editor.CaretPosition).Text.Length;
     }
 
     public string RichTextXaml
@@ -158,25 +172,6 @@ public partial class TextEditorWindow : Window
         ApplySize(next);
     }
 
-    private bool HasStrikethrough() =>
-        Editor.Selection.GetPropertyValue(Inline.TextDecorationsProperty) is TextDecorationCollection decorations
-        && decorations.Any(d => d.Location == TextDecorationLocation.Strikethrough);
-
-    private void ToggleStrikethrough()
-    {
-        var current = Editor.Selection.GetPropertyValue(Inline.TextDecorationsProperty) as TextDecorationCollection;
-        var next = new TextDecorationCollection(
-            (current ?? new TextDecorationCollection()).Where(d => d.Location != TextDecorationLocation.Strikethrough));
-        if (!HasStrikethrough()) next.Add(TextDecorations.Strikethrough[0]);
-        Apply(Inline.TextDecorationsProperty, next);
-    }
-
-    private void ToggleBaseline(BaselineAlignment alignment)
-    {
-        var isOn = Equals(Editor.Selection.GetPropertyValue(Inline.BaselineAlignmentProperty), alignment);
-        Apply(Inline.BaselineAlignmentProperty, isOn ? BaselineAlignment.Baseline : alignment);
-    }
-
     private void SyncToolbar()
     {
         var selection = Editor.Selection;
@@ -196,16 +191,6 @@ public partial class TextEditorWindow : Window
         UnderlineButton.IsChecked =
             selection.GetPropertyValue(Inline.TextDecorationsProperty) is TextDecorationCollection decorations
             && decorations.Any(d => d.Location == TextDecorationLocation.Underline);
-        StrikeButton.IsChecked = HasStrikethrough();
-
-        var baseline = selection.GetPropertyValue(Inline.BaselineAlignmentProperty);
-        SubscriptButton.IsChecked = Equals(baseline, BaselineAlignment.Subscript);
-        SuperscriptButton.IsChecked = Equals(baseline, BaselineAlignment.Superscript);
-
-        var align = selection.GetPropertyValue(Block.TextAlignmentProperty);
-        LeftButton.IsChecked = Equals(align, TextAlignment.Left);
-        CenterButton.IsChecked = Equals(align, TextAlignment.Center);
-        RightButton.IsChecked = Equals(align, TextAlignment.Right);
     }
 
     private static void ShowColorMenu(Button owner, (string Name, Brush? Brush)[] colors, Action<Brush?> pick)
