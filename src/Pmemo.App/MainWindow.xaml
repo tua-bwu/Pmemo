@@ -20,7 +20,7 @@
         </Border>
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
             <Grid x:Name="Workspace" Margin="28" HorizontalAlignment="Center" VerticalAlignment="Top">
-                <Border x:Name="Paper" Background="White" BorderBrush="#B8C1CC" BorderThickness="1" Effect="{DynamicResource {x:Static SystemParameters.DropShadowKey}}"/>
+                <Border x:Name="Paper" Background="White" BorderBrush="#B8C1CC" BorderThickness="1"/>
                 <Canvas x:Name="PageCanvas" Background="Transparent" ClipToBounds="True"/>
             </Grid>
         </ScrollViewer>
