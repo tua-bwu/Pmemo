@@ -11,10 +11,7 @@ namespace Pmemo.App;
 
 public partial class TextEditorWindow : Window
 {
-    private sealed record FontItem(string Name, FontFamily Family)
-    {
-        public override string ToString() => Name;
-    }
+    private sealed record FontItem(string Name, FontFamily Family);
 
     private static readonly double[] Sizes =
         [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
