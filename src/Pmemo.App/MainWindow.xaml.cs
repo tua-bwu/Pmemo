@@ -18,8 +18,7 @@ public partial class MainWindow : Window
     private const double A4Width = 210 * Dpi;
     private const double A4Height = 297 * Dpi;
     private readonly DocumentModel _document = new();
-    private readonly Stack<string> _undo = new();
-    private readonly Stack<string> _redo = new();
+    private readonly UndoManager _history = new();
     private readonly Dictionary<Guid, FrameworkElement> _views = new();
     private Guid? _selectedId;
     private bool _loading;
@@ -50,7 +49,6 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true) return;
         try
         {
-            PushUndo();
             var bytes = File.ReadAllBytes(dialog.FileName);
             var block = new BlockModel
             {
@@ -58,6 +56,7 @@ public partial class MainWindow : Window
                 ImageBase64 = Convert.ToBase64String(bytes), Text = ""
             };
             _document.Blocks.Add(block);
+            _history.Record(new DelegateCommand("写真を追加", () => _document.Blocks.Remove(block), () => _document.Blocks.Add(block)));
             Select(block.Id);
             RenderBlocks();
         }
@@ -66,9 +65,9 @@ public partial class MainWindow : Window
 
     private void AddText_Click(object sender, RoutedEventArgs e)
     {
-        PushUndo();
         var block = new BlockModel { X = 40, Y = 40, Width = 260, Height = 110, Text = "", FontSize = 10.5 * 96.0 / 72.0 };
         _document.Blocks.Add(block);
+        _history.Record(new DelegateCommand("テキストを追加", () => _document.Blocks.Remove(block), () => _document.Blocks.Add(block)));
         RenderBlocks();
         Select(block.Id);
         EditText(block);
@@ -197,7 +196,7 @@ public partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -2, -2),
             ToolTip = "ドラッグしてサイズ変更"
         };
-        resize.DragStarted += (_, _) => _resizeSnapshot = JsonSerializer.Serialize(_document);
+        resize.DragStarted += (_, _) => _resizeStart = (block.Width, block.Height);
         resize.DragDelta += (_, args) =>
         {
             block.Width = Math.Max(45, block.Width + args.HorizontalChange);
@@ -207,11 +206,14 @@ public partial class MainWindow : Window
         };
         resize.DragCompleted += (_, _) =>
         {
-            if (_resizeSnapshot is not null)
+            if (_resizeStart is { } before)
             {
-                _undo.Push(_resizeSnapshot);
-                _resizeSnapshot = null;
-                _redo.Clear();
+                var after = (block.Width, block.Height);
+                if (before != after)
+                    _history.Record(new DelegateCommand("サイズ変更",
+                        () => SetBlockSize(block, before.Width, before.Height),
+                        () => SetBlockSize(block, after.Width, after.Height)));
+                _resizeStart = null;
             }
         };
         grid.Children.Add(resize);
@@ -221,8 +223,7 @@ public partial class MainWindow : Window
     private Point _dragStart;
     private Point _blockStart;
     private Guid? _dragId;
-    private string? _dragSnapshot;
-    private string? _resizeSnapshot;
+    private (double Width, double Height)? _resizeStart;
 
     private void Block_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -246,7 +247,6 @@ public partial class MainWindow : Window
             }
         }
         Select(id);
-        _dragSnapshot = JsonSerializer.Serialize(_document);
         _dragId = id;
         _dragStart = e.GetPosition(PageCanvas);
         var block = FindBlock(id);
@@ -269,14 +269,18 @@ public partial class MainWindow : Window
 
     private void Block_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (_dragId is not null) PushUndoFromDrag();
+        if (_dragId is Guid id)
+        {
+            var block = FindBlock(id);
+            var before = _blockStart;
+            var after = new Point(block.X, block.Y);
+            if (before != after)
+                _history.Record(new DelegateCommand("配置を移動",
+                    () => SetBlockPosition(block, before.X, before.Y),
+                    () => SetBlockPosition(block, after.X, after.Y)));
+        }
         _dragId = null;
         if (sender is UIElement element) element.ReleaseMouseCapture();
-    }
-
-    private void PushUndoFromDrag()
-    {
-        if (_dragSnapshot is not null) { _undo.Push(_dragSnapshot); _dragSnapshot = null; _redo.Clear(); }
     }
 
     private void Select(Guid id)
@@ -321,11 +325,14 @@ public partial class MainWindow : Window
             var editor = new ImageCropWindow(bitmap, block.Width, block.Height, initialCrop) { Owner = this };
             if (editor.ShowDialog() != true || editor.SelectedCrop is not Int32Rect crop) return;
 
-            PushUndo();
+            var before = (block.CropX, block.CropY, block.CropWidth, block.CropHeight);
             block.CropX = crop.X;
             block.CropY = crop.Y;
             block.CropWidth = crop.Width;
             block.CropHeight = crop.Height;
+            var after = (block.CropX, block.CropY, block.CropWidth, block.CropHeight);
+            _history.Record(new DelegateCommand("画像をトリミング",
+                () => SetCrop(block, before), () => SetCrop(block, after)));
             RenderBlocks();
             Select(block.Id);
         }
@@ -338,34 +345,56 @@ public partial class MainWindow : Window
 
     private void EditText(BlockModel block)
     {
+        var beforeXaml = block.RichTextXaml;
+        var beforeText = block.Text;
         var editor = new TextEditorWindow(CreateFlowDocument(block)) { Owner = this };
         if (editor.ShowDialog() != true) return;
 
-        PushUndo();
-        block.RichTextXaml = editor.RichTextXaml;
-        block.Text = editor.PlainText;
+        var afterXaml = editor.RichTextXaml;
+        var afterText = editor.PlainText;
+        if (beforeXaml != afterXaml || beforeText != afterText)
+        {
+            block.RichTextXaml = afterXaml;
+            block.Text = afterText;
+            _history.Record(new DelegateCommand("テキストを編集",
+                () => SetBlockText(block, beforeXaml, beforeText),
+                () => SetBlockText(block, afterXaml, afterText),
+                (beforeXaml.Length + afterXaml.Length) * 2L));
+        }
         RenderBlocks();
-    }
-
-    private void PushUndo()
-    {
-        if (_loading) return;
-        _undo.Push(JsonSerializer.Serialize(_document));
-        _redo.Clear();
     }
 
     private void Undo_Click(object sender, RoutedEventArgs e)
     {
-        if (_undo.Count == 0) return;
-        _redo.Push(JsonSerializer.Serialize(_document));
-        Restore(_undo.Pop());
+        if (_history.Undo()) RenderBlocks();
     }
 
     private void Redo_Click(object sender, RoutedEventArgs e)
     {
-        if (_redo.Count == 0) return;
-        _undo.Push(JsonSerializer.Serialize(_document));
-        Restore(_redo.Pop());
+        if (_history.Redo()) RenderBlocks();
+    }
+
+    private void SetBlockPosition(BlockModel block, double x, double y)
+    {
+        block.X = x; block.Y = y;
+        if (_views.TryGetValue(block.Id, out var view)) { Canvas.SetLeft(view, x); Canvas.SetTop(view, y); }
+    }
+
+    private void SetBlockSize(BlockModel block, double width, double height)
+    {
+        block.Width = width; block.Height = height;
+        RenderBlocks();
+    }
+
+    private void SetBlockText(BlockModel block, string xaml, string text)
+    {
+        block.RichTextXaml = xaml; block.Text = text;
+        RenderBlocks();
+    }
+
+    private static void SetCrop(BlockModel block, (int? X, int? Y, int? Width, int? Height) crop)
+    {
+        block.CropX = crop.X; block.CropY = crop.Y; block.CropWidth = crop.Width; block.CropHeight = crop.Height;
     }
 
     private void Restore(string json)
@@ -391,7 +420,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog { Filter = "Pmemo プロジェクト (*.pmemo;*.json)|*.pmemo;*.json|すべてのファイル|*.*" };
         if (dialog.ShowDialog() != true) return;
-        try { Restore(File.ReadAllText(dialog.FileName)); _undo.Clear(); _redo.Clear(); StatusText.Text = "読み込みました"; }
+        try { Restore(File.ReadAllText(dialog.FileName)); _history.Clear(); StatusText.Text = "読み込みました"; }
         catch (Exception ex) { MessageBox.Show($"開けませんでした。\n{ex.Message}", "読み込みエラー", MessageBoxButton.OK, MessageBoxImage.Error); }
     }
 
@@ -400,7 +429,8 @@ public partial class MainWindow : Window
     private void ChangeOrientation(string orientation)
     {
         if (_document.Orientation == orientation) return;
-        PushUndo();
+        var beforeOrientation = _document.Orientation;
+        var beforePositions = _document.Blocks.ToDictionary(b => b.Id, b => (b.X, b.Y));
         _document.Orientation = orientation;
         SetPageSize();
         foreach (var block in _document.Blocks)
@@ -408,6 +438,19 @@ public partial class MainWindow : Window
             block.X = Math.Min(block.X, PageCanvas.Width - block.Width);
             block.Y = Math.Min(block.Y, PageCanvas.Height - block.Height);
         }
+        var afterPositions = _document.Blocks.ToDictionary(b => b.Id, b => (b.X, b.Y));
+        _history.Record(new DelegateCommand("用紙方向を変更",
+            () => ApplyPageLayout(beforeOrientation, beforePositions),
+            () => ApplyPageLayout(orientation, afterPositions)));
+        RenderBlocks();
+    }
+
+    private void ApplyPageLayout(string orientation, Dictionary<Guid, (double X, double Y)> positions)
+    {
+        _document.Orientation = orientation;
+        foreach (var block in _document.Blocks)
+            if (positions.TryGetValue(block.Id, out var p)) { block.X = p.X; block.Y = p.Y; }
+        SetPageSize();
         RenderBlocks();
     }
 
@@ -422,7 +465,13 @@ public partial class MainWindow : Window
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y) { Redo_Click(this, new RoutedEventArgs()); e.Handled = true; }
         else if (e.Key == Key.Delete && _selectedId is Guid id && !IsTextEditing())
         {
-            PushUndo(); _document.Blocks.RemoveAll(b => b.Id == id); _selectedId = null; RenderBlocks(); e.Handled = true;
+            var block = FindBlock(id);
+            var index = _document.Blocks.IndexOf(block);
+            _document.Blocks.Remove(block); _selectedId = null;
+            _history.Record(new DelegateCommand("オブジェクトを削除",
+                () => _document.Blocks.Insert(Math.Clamp(index, 0, _document.Blocks.Count), block),
+                () => _document.Blocks.Remove(block)));
+            RenderBlocks(); e.Handled = true;
         }
         base.OnPreviewKeyDown(e);
     }
