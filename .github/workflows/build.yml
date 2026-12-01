@@ -1,4 +1,4 @@
-name: Windows build
+name: Windows build and package
 
 on:
   push:
@@ -11,9 +11,31 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
       - name: Build WPF application
         run: dotnet build src/Pmemo.App/Pmemo.App.csproj --configuration Release
+
+      - name: Publish framework-dependent Windows x64 application
+        if: github.event_name == 'push'
+        run: dotnet publish src/Pmemo.App/Pmemo.App.csproj --configuration Release --runtime win-x64 --self-contained false --output publish/win-x64
+
+      - name: Create ZIP package
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Compress-Archive -Path publish/win-x64/* -DestinationPath artifacts/Pmemo-win-x64.zip -Force
+
+      - name: Upload ZIP artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pmemo-win-x64
+          path: artifacts/Pmemo-win-x64.zip
+          if-no-files-found: error
+          retention-days: 30
