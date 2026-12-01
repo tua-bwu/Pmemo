@@ -40,8 +40,8 @@
                             HorizontalAlignment="Right" VerticalAlignment="Center" Focusable="False"
                             ToolTip="フォント一覧を開く" Content="▼" FontSize="10"/>
                 </Grid>
-                <Grid Width="58" Height="30" Margin="3,0,0,0" ToolBar.OverflowMode="Never">
-                    <ComboBox x:Name="SizePicker" Width="58" Padding="0,0,36,0" IsEditable="True" ToolTip="フォント サイズ"/>
+                <Grid Width="80" Height="30" Margin="3,0,0,0" ToolBar.OverflowMode="Never">
+                    <ComboBox x:Name="SizePicker" Width="80" Padding="0,0,36,0" IsEditable="True" ToolTip="フォント サイズ"/>
                     <Button x:Name="SizeDropButton" MinWidth="0" Width="36" Height="30" Padding="0" Margin="0"
                             HorizontalAlignment="Right" VerticalAlignment="Center" Focusable="False"
                             ToolTip="フォントサイズ一覧を開く" Content="▼" FontSize="10"/>
