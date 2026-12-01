@@ -57,12 +57,33 @@ public partial class TextEditorWindow : Window
 
 
         ColorButton.Click += (_, _) => Apply(TextElement.ForegroundProperty, _textColor);
-        ColorMenuButton.Click += (_, _) => ShowColorMenu(ColorMenuButton, TextColors, brush =>
+        ColorMenuButton.Click += (_, _) =>
         {
-            _textColor = brush;
-            ColorBar.Fill = brush ?? Brushes.Black;
-            Apply(TextElement.ForegroundProperty, brush);
-        });
+            // ContextMenuにフォーカスが移る前の選択範囲を保持する
+            var selectionStart = Editor.Selection.Start;
+            var selectionEnd = Editor.Selection.End;
+            var caret = Editor.CaretPosition;
+            ShowColorMenu(ColorMenuButton, TextColors, brush =>
+            {
+                _textColor = brush;
+                ColorBar.Fill = brush ?? Brushes.Black;
+
+                Editor.Focus();
+                Editor.Selection.Select(selectionStart, selectionEnd);
+                if (selectionStart.CompareTo(selectionEnd) == 0)
+                {
+                    // 選択範囲がない場合は、以後入力する文字の色を変更する
+                    Editor.CaretPosition = caret;
+                    Editor.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, brush ?? Brushes.Black);
+                }
+                else
+                {
+                    new TextRange(selectionStart, selectionEnd)
+                        .ApplyPropertyValue(TextElement.ForegroundProperty, brush ?? Brushes.Black);
+                }
+                SyncToolbar();
+            });
+        };
         // カーソル位置の書式をツールバーに反映する
         Editor.SelectionChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
         Editor.TextChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
