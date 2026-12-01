@@ -430,7 +430,11 @@ public partial class MainWindow : Window
                          where IsRectFree(block, x, y, block.Width, block.Height)
                          orderby Math.Pow(x - wantedX, 2) + Math.Pow(y - wantedY, 2)
                          select new Point(x, y);
-        return candidates.FirstOrDefault(new Point(0, 0));
+        var nearest = candidates.Select(point => (Point?)point).FirstOrDefault();
+        if (nearest.HasValue) return nearest.Value;
+        if (IsRectFree(block, block.X, block.Y, block.Width, block.Height))
+            return new Point(block.X, block.Y);
+        throw new InvalidOperationException("紙面に重ならず配置できる空き領域がありません。");
     }
 
     private (double Width, double Height) FindLargestFreeSize(BlockModel block, double wantedWidth, double wantedHeight)
@@ -483,6 +487,13 @@ public partial class MainWindow : Window
         _document.Blocks = restored.Blocks;
         _selectedId = null;
         SetPageSize();
+        foreach (var block in _document.Blocks)
+        {
+            block.Width = Math.Min(block.Width, PageCanvas.Width);
+            block.Height = Math.Min(block.Height, PageCanvas.Height);
+            var position = FindNearestFreePosition(block, block.X, block.Y);
+            block.X = position.X; block.Y = position.Y;
+        }
         RenderBlocks();
     }
 
