@@ -7,7 +7,7 @@
         <Border DockPanel.Dock="Top" Background="#FFFFFF" Padding="8" BorderBrush="#D5DCE5" BorderThickness="0,0,0,1">
             <WrapPanel VerticalAlignment="Center">
                 <Button Content="写真を入れる" Click="AddPhoto_Click"/>
-                <Button Content="文章を入れる" Click="AddText_Click"/>
+                <Button Content="テキストを入れる" Click="AddText_Click"/>
                 <Button Content="元に戻す" Click="Undo_Click"/>
                 <Button Content="やり直す" Click="Redo_Click"/>
                 <Button Content="保存" Click="Save_Click"/>
