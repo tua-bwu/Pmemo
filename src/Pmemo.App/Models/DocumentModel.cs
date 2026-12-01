@@ -14,7 +14,8 @@ public sealed class BlockModel
     public double Y { get; set; } = 20;
     public double Width { get; set; } = 220;
     public double Height { get; set; } = 100;
-    public string Text { get; set; } = "文章を入力してください";
+    public string Text { get; set; } = "";
+    public string RichTextXaml { get; set; } = "";
     public string? ImageBase64 { get; set; }
     public double FontSize { get; set; } = 18;
     public bool Bold { get; set; }
