@@ -56,7 +56,8 @@ public partial class MainWindow : Window
                 ImageBase64 = Convert.ToBase64String(bytes), Text = ""
             };
             _document.Blocks.Add(block);
-            _history.Record(new DelegateCommand("写真を追加", () => _document.Blocks.Remove(block), () => _document.Blocks.Add(block)));
+            _history.Record(new DelegateCommand("写真を追加", () => _document.Blocks.Remove(block), () => _document.Blocks.Add(block),
+                (block.ImageBase64?.Length ?? 0) * sizeof(char)));
             Select(block.Id);
             RenderBlocks();
         }
@@ -470,7 +471,8 @@ public partial class MainWindow : Window
             _document.Blocks.Remove(block); _selectedId = null;
             _history.Record(new DelegateCommand("オブジェクトを削除",
                 () => _document.Blocks.Insert(Math.Clamp(index, 0, _document.Blocks.Count), block),
-                () => _document.Blocks.Remove(block)));
+                () => _document.Blocks.Remove(block),
+                (block.ImageBase64?.Length ?? 0) * sizeof(char) + (block.RichTextXaml?.Length ?? 0) * sizeof(char)));
             RenderBlocks(); e.Handled = true;
         }
         base.OnPreviewKeyDown(e);
