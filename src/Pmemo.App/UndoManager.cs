@@ -32,21 +32,16 @@ internal sealed class UndoManager
     private const int MaxCommands = 500;
     private const long MaxHistoryBytes = 32 * 1024 * 1024;
     private readonly LinkedList<IUndoableCommand> _undo = new();
-    private readonly Stack<IUndoableCommand> _redo = new();
+    private readonly LinkedList<IUndoableCommand> _redo = new();
     private long _historyBytes;
 
     public void Record(IUndoableCommand command)
     {
+        foreach (var redoCommand in _redo) _historyBytes -= redoCommand.EstimatedBytes;
         _redo.Clear();
         _undo.AddLast(command);
         _historyBytes += command.EstimatedBytes;
-        while (_undo.Count > MaxCommands || _historyBytes > MaxHistoryBytes)
-        {
-            var oldest = _undo.First;
-            if (oldest is null) break;
-            _historyBytes -= oldest.Value.EstimatedBytes;
-            _undo.RemoveFirst();
-        }
+        TrimHistory();
     }
 
     public bool Undo()
@@ -55,25 +50,17 @@ internal sealed class UndoManager
         var command = _undo.Last.Value;
         _undo.RemoveLast();
         command.Undo();
-        _historyBytes -= command.EstimatedBytes;
-        _redo.Push(command);
+        _redo.AddLast(command);
         return true;
     }
 
     public bool Redo()
     {
-        if (_redo.Count == 0) return false;
-        var command = _redo.Pop();
+        if (_redo.Last is null) return false;
+        var command = _redo.Last.Value;
+        _redo.RemoveLast();
         command.Redo();
         _undo.AddLast(command);
-        _historyBytes += command.EstimatedBytes;
-        while (_undo.Count > MaxCommands || _historyBytes > MaxHistoryBytes)
-        {
-            var oldest = _undo.First;
-            if (oldest is null) break;
-            _historyBytes -= oldest.Value.EstimatedBytes;
-            _undo.RemoveFirst();
-        }
         return true;
     }
 
@@ -82,5 +69,17 @@ internal sealed class UndoManager
         _undo.Clear();
         _redo.Clear();
         _historyBytes = 0;
+    }
+
+    private void TrimHistory()
+    {
+        while (_undo.Count + _redo.Count > MaxCommands || _historyBytes > MaxHistoryBytes)
+        {
+            var oldest = _undo.First ?? _redo.First;
+            if (oldest is null) break;
+            _historyBytes -= oldest.Value.EstimatedBytes;
+            if (ReferenceEquals(oldest.List, _undo)) _undo.RemoveFirst();
+            else _redo.RemoveFirst();
+        }
     }
 }
