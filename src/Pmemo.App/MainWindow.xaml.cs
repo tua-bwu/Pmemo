@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -27,7 +28,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SetPageSize();
-        StatusText.Text = "ブロックを選択して移動・編集できます";
+        StatusText.Text = "配置オブジェクトを選択して移動・編集できます";
         RenderBlocks();
     }
 
@@ -66,7 +67,7 @@ public partial class MainWindow : Window
     private void AddText_Click(object sender, RoutedEventArgs e)
     {
         PushUndo();
-        var block = new BlockModel { X = 40, Y = 40, Width = 260, Height = 110 };
+        var block = new BlockModel { X = 40, Y = 40, Width = 260, Height = 110, Text = "" };
         _document.Blocks.Add(block);
         RenderBlocks();
         Select(block.Id);
@@ -88,6 +89,43 @@ public partial class MainWindow : Window
         }
         _loading = false;
         if (_selectedId is Guid id) Select(id);
+    }
+
+    private FlowDocument CreateFlowDocument(BlockModel block)
+    {
+        var document = new FlowDocument { PagePadding = new Thickness(0), ColumnWidth = double.PositiveInfinity };
+        if (!string.IsNullOrWhiteSpace(block.RichTextXaml))
+        {
+            try
+            {
+                using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(block.RichTextXaml));
+                new TextRange(document.ContentStart, document.ContentEnd).Load(stream, DataFormats.Xaml);
+                return document;
+            }
+            catch { /* 旧形式・破損データはプレーンテキストで表示 */ }
+        }
+
+        var paragraph = new Paragraph(new Run(block.Text ?? ""))
+        {
+            FontSize = block.FontSize,
+            FontWeight = block.Bold ? FontWeights.Bold : FontWeights.Normal,
+            Foreground = CreateBrush(block.TextColor),
+            TextAlignment = block.Alignment switch
+            {
+                "Center" => TextAlignment.Center,
+                "Right" => TextAlignment.Right,
+                _ => TextAlignment.Left
+            },
+            Margin = new Thickness(0)
+        };
+        document.Blocks.Add(paragraph);
+        return document;
+    }
+
+    private static Brush CreateBrush(string color)
+    {
+        try { return (Brush)new BrushConverter().ConvertFromString(color)!; }
+        catch { return Brushes.Black; }
     }
 
     private FrameworkElement CreateBlockView(BlockModel block)
@@ -119,14 +157,17 @@ public partial class MainWindow : Window
         }
         else
         {
-            grid.Children.Add(new TextBlock
+            var preview = new FlowDocumentScrollViewer
             {
-                Text = block.Text, TextWrapping = TextWrapping.Wrap,
-                FontSize = block.FontSize, FontWeight = block.Bold ? FontWeights.Bold : FontWeights.Normal,
-                Foreground = (Brush)new BrushConverter().ConvertFromString(block.TextColor)!,
-                TextAlignment = block.Alignment switch { "Center" => TextAlignment.Center, "Right" => TextAlignment.Right, _ => TextAlignment.Left },
-                Margin = new Thickness(8), VerticalAlignment = VerticalAlignment.Top
-            });
+                Document = CreateFlowDocument(block),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                IsToolBarVisible = false,
+                Background = Brushes.Transparent,
+                Padding = new Thickness(7),
+                Focusable = false
+            };
+            grid.Children.Add(preview);
         }
         border.Child = grid;
         border.MouseLeftButtonDown += Block_MouseLeftButtonDown;
@@ -221,7 +262,7 @@ public partial class MainWindow : Window
                 border.BorderThickness = block.Id == id ? new Thickness(2) : new Thickness(1);
             }
         var selected = _document.Blocks.FirstOrDefault(b => b.Id == id);
-        StatusText.Text = selected is null ? "" : selected.Kind == "Image" ? "写真を選択中" : "文章を選択中（ダブルクリックで編集）";
+        StatusText.Text = selected is null ? "" : selected.Kind == "Image" ? "画像オブジェクトを選択中" : "テキストオブジェクトを選択中（ダブルクリックで編集）";
     }
 
     private BlockModel FindBlock(Guid id) => _document.Blocks.First(b => b.Id == id);
@@ -230,21 +271,119 @@ public partial class MainWindow : Window
     {
         var editor = new Window
         {
-            Title = "文章を編集", Width = 520, Height = 360,
+            Title = "テキストオブジェクトを編集", Width = 760, Height = 560,
             Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.CanResize
         };
         var panel = new DockPanel { Margin = new Thickness(12) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var ok = new Button { Content = "決定", IsDefault = true, MinWidth = 90 };
-        var cancel = new Button { Content = "キャンセル", IsCancel = true, MinWidth = 90 };
-        buttons.Children.Add(ok); buttons.Children.Add(cancel);
+        var ok = new Button { Content = "決定", IsDefault = true, MinWidth = 90, Margin = new Thickness(4) };
+        var cancel = new Button { Content = "キャンセル", IsCancel = true, MinWidth = 90, Margin = new Thickness(4) };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
         DockPanel.SetDock(buttons, Dock.Bottom);
         panel.Children.Add(buttons);
-        var input = new TextBox { Text = block.Text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 18, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+
+        var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8), VerticalAlignment = VerticalAlignment.Center };
+        var fontPicker = new ComboBox { Width = 150, Margin = new Thickness(2), ToolTip = "フォント" };
+        foreach (var font in new[] { "Yu Gothic UI", "Meiryo", "MS Gothic", "Arial", "Times New Roman" })
+            fontPicker.Items.Add(new ComboBoxItem { Content = font, Tag = font });
+        fontPicker.SelectedIndex = 0;
+
+        var sizePicker = new ComboBox { Width = 65, Margin = new Thickness(2), ToolTip = "文字サイズ" };
+        foreach (var size in new[] { "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "32", "36", "48", "72" })
+            sizePicker.Items.Add(size);
+        sizePicker.SelectedItem = "18";
+
+        var colorPicker = new ComboBox { Width = 105, Margin = new Thickness(2), ToolTip = "文字色" };
+        var colors = new (string Name, string Hex)[]
+        {
+            ("黒", "#000000"), ("濃い灰", "#404040"), ("赤", "#D00000"),
+            ("青", "#0057B8"), ("緑", "#008000"), ("オレンジ", "#E07800"),
+            ("紫", "#7030A0"), ("白", "#FFFFFF")
+        };
+        foreach (var color in colors)
+            colorPicker.Items.Add(new ComboBoxItem { Content = color.Name, Tag = color.Hex });
+        colorPicker.SelectedIndex = 0;
+
+        var bold = new Button { Content = "B", FontWeight = FontWeights.Bold, Width = 32, Margin = new Thickness(2), ToolTip = "太字" };
+        var italic = new Button { Content = "I", FontStyle = FontStyles.Italic, Width = 32, Margin = new Thickness(2), ToolTip = "斜体" };
+        var underline = new Button { Content = "U", Width = 32, Margin = new Thickness(2), ToolTip = "下線" };
+        toolbar.Children.Add(fontPicker);
+        toolbar.Children.Add(sizePicker);
+        toolbar.Children.Add(colorPicker);
+        toolbar.Children.Add(bold);
+        toolbar.Children.Add(italic);
+        toolbar.Children.Add(underline);
+        DockPanel.SetDock(toolbar, Dock.Top);
+        panel.Children.Add(toolbar);
+
+        var input = new RichTextBox
+        {
+            AcceptsTab = true,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            FontSize = 18,
+            Padding = new Thickness(8),
+            Document = CreateFlowDocument(block)
+        };
         panel.Children.Add(input);
-        ok.Click += (_, _) => { PushUndo(); block.Text = input.Text; editor.DialogResult = true; };
+
+        void ApplyToSelection(DependencyProperty property, object value)
+        {
+            input.Focus();
+            input.Selection.ApplyPropertyValue(property, value);
+        }
+
+        fontPicker.SelectionChanged += (_, _) =>
+        {
+            if (fontPicker.SelectedItem is ComboBoxItem item && item.Tag is string font)
+                ApplyToSelection(TextElement.FontFamilyProperty, new FontFamily(font));
+        };
+        sizePicker.SelectionChanged += (_, _) =>
+        {
+            if (double.TryParse(sizePicker.SelectedItem?.ToString(), out var size))
+                ApplyToSelection(TextElement.FontSizeProperty, size);
+        };
+        colorPicker.SelectionChanged += (_, _) =>
+        {
+            if (colorPicker.SelectedItem is ComboBoxItem item && item.Tag is string color)
+                ApplyToSelection(TextElement.ForegroundProperty, CreateBrush(color));
+        };
+        bold.Click += (_, _) =>
+        {
+            var current = input.Selection.GetPropertyValue(TextElement.FontWeightProperty);
+            ApplyToSelection(TextElement.FontWeightProperty, current is FontWeight weight && weight == FontWeights.Bold ? FontWeights.Normal : FontWeights.Bold);
+        };
+        italic.Click += (_, _) =>
+        {
+            var current = input.Selection.GetPropertyValue(TextElement.FontStyleProperty);
+            ApplyToSelection(TextElement.FontStyleProperty, current is FontStyle style && style == FontStyles.Italic ? FontStyles.Normal : FontStyles.Italic);
+        };
+        underline.Click += (_, _) =>
+        {
+            var current = input.Selection.GetPropertyValue(Inline.TextDecorationsProperty);
+            ApplyToSelection(Inline.TextDecorationsProperty, current == DependencyProperty.UnsetValue ? TextDecorations.Underline : null!);
+        };
+
+        ok.Click += (_, _) =>
+        {
+            PushUndo();
+            var range = new TextRange(input.Document.ContentStart, input.Document.ContentEnd);
+            using var stream = new MemoryStream();
+            range.Save(stream, DataFormats.Xaml);
+            block.RichTextXaml = System.Text.Encoding.UTF8.GetString(stream.ToArray());
+            block.Text = new TextRange(input.Document.ContentStart, input.Document.ContentEnd).Text.TrimEnd('\r', '\n');
+            editor.DialogResult = true;
+        };
+
         editor.Content = panel;
+        editor.Loaded += (_, _) =>
+        {
+            input.Focus();
+            input.CaretPosition = input.Document.ContentEnd;
+            input.ScrollToEnd();
+        };
         if (editor.ShowDialog() == true) RenderBlocks();
     }
 
@@ -316,10 +455,12 @@ public partial class MainWindow : Window
     {
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z) { Undo_Click(this, new RoutedEventArgs()); e.Handled = true; }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y) { Redo_Click(this, new RoutedEventArgs()); e.Handled = true; }
-        else if (e.Key == Key.Delete && _selectedId is Guid id)
+        else if (e.Key == Key.Delete && _selectedId is Guid id && !IsTextEditing())
         {
             PushUndo(); _document.Blocks.RemoveAll(b => b.Id == id); _selectedId = null; RenderBlocks(); e.Handled = true;
         }
         base.OnPreviewKeyDown(e);
     }
+
+    private bool IsTextEditing() => Keyboard.FocusedElement is TextBoxBase;
 }
