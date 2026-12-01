@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly DocumentModel _document = new();
     private readonly UndoManager _history = new();
     private readonly Dictionary<Guid, FrameworkElement> _views = new();
+    private readonly Dictionary<Guid, int> _caretOffsets = new();
     private Guid? _selectedId;
     private bool _loading;
 
@@ -50,11 +51,15 @@ public partial class MainWindow : Window
         try
         {
             var bytes = File.ReadAllBytes(dialog.FileName);
+            var bitmap = LoadImageBytes(bytes);
+            var scale = Math.Min(260 / (double)bitmap.PixelWidth, 190 / (double)bitmap.PixelHeight);
             var block = new BlockModel
             {
-                Kind = "Image", X = 30, Y = 30, Width = 260, Height = 190,
+                Kind = "Image", Width = bitmap.PixelWidth * scale, Height = bitmap.PixelHeight * scale,
                 ImageBase64 = Convert.ToBase64String(bytes), Text = ""
             };
+            var position = FindNearestFreePosition(block, 30, 30);
+            block.X = position.X; block.Y = position.Y;
             _document.Blocks.Add(block);
             _history.Record(new DelegateCommand("写真を追加", () => _document.Blocks.Remove(block), () => _document.Blocks.Add(block),
                 (block.ImageBase64?.Length ?? 0) * sizeof(char)));
@@ -66,7 +71,9 @@ public partial class MainWindow : Window
 
     private void AddText_Click(object sender, RoutedEventArgs e)
     {
-        var block = new BlockModel { X = 40, Y = 40, Width = 260, Height = 110, Text = "", FontSize = 10.5 * 96.0 / 72.0 };
+        var block = new BlockModel { Width = 260, Height = 110, Text = "", FontSize = 10.5 * 96.0 / 72.0 };
+        var position = FindNearestFreePosition(block, 40, 40);
+        block.X = position.X; block.Y = position.Y;
         _document.Blocks.Add(block);
         _history.Record(new DelegateCommand("テキストを追加", () => _document.Blocks.Remove(block), () => _document.Blocks.Add(block)));
         RenderBlocks();
@@ -200,8 +207,18 @@ public partial class MainWindow : Window
         resize.DragStarted += (_, _) => _resizeStart = (block.Width, block.Height);
         resize.DragDelta += (_, args) =>
         {
-            block.Width = Math.Max(45, block.Width + args.HorizontalChange);
-            block.Height = Math.Max(35, block.Height + args.VerticalChange);
+            var wantedWidth = Math.Max(45, block.Width + args.HorizontalChange);
+            var wantedHeight = Math.Max(35, block.Height + args.VerticalChange);
+            if (block.Kind == "Image")
+            {
+                var ratio = block.Width / block.Height;
+                var factor = Math.Min(wantedWidth / block.Width, wantedHeight / block.Height);
+                wantedWidth = block.Width * factor;
+                wantedHeight = wantedWidth / ratio;
+            }
+            var size = FindLargestFreeSize(block, wantedWidth, wantedHeight);
+            block.Width = size.Width;
+            block.Height = size.Height;
             border.Width = block.Width;
             border.Height = block.Height;
         };
@@ -262,8 +279,11 @@ public partial class MainWindow : Window
         var point = e.GetPosition(PageCanvas);
         var block = FindBlock(id);
         var view = _views[id];
-        block.X = Math.Clamp(_blockStart.X + point.X - _dragStart.X, 0, Math.Max(0, PageCanvas.Width - block.Width));
-        block.Y = Math.Clamp(_blockStart.Y + point.Y - _dragStart.Y, 0, Math.Max(0, PageCanvas.Height - block.Height));
+        var wantedX = Math.Clamp(_blockStart.X + point.X - _dragStart.X, 0, Math.Max(0, PageCanvas.Width - block.Width));
+        var wantedY = Math.Clamp(_blockStart.Y + point.Y - _dragStart.Y, 0, Math.Max(0, PageCanvas.Height - block.Height));
+        var position = FindNearestFreePosition(block, wantedX, wantedY);
+        block.X = position.X;
+        block.Y = position.Y;
         Canvas.SetLeft(view, block.X);
         Canvas.SetTop(view, block.Y);
     }
@@ -299,17 +319,22 @@ public partial class MainWindow : Window
 
     private BlockModel FindBlock(Guid id) => _document.Blocks.First(b => b.Id == id);
 
+    private static BitmapImage LoadImageBytes(byte[] bytes)
+    {
+        var bitmap = new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+        bitmap.StreamSource = new MemoryStream(bytes);
+        bitmap.EndInit();
+        bitmap.Freeze();
+        return bitmap;
+    }
+
     private static BitmapImage LoadImage(BlockModel block)
     {
         if (string.IsNullOrWhiteSpace(block.ImageBase64))
             throw new InvalidDataException("画像データがありません。");
-        var bitmap = new BitmapImage();
-        bitmap.BeginInit();
-        bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.StreamSource = new MemoryStream(Convert.FromBase64String(block.ImageBase64));
-        bitmap.EndInit();
-        bitmap.Freeze();
-        return bitmap;
+        return LoadImageBytes(Convert.FromBase64String(block.ImageBase64));
     }
 
     private void EditImage(BlockModel block)
@@ -348,8 +373,10 @@ public partial class MainWindow : Window
     {
         var beforeXaml = block.RichTextXaml;
         var beforeText = block.Text;
-        var editor = new TextEditorWindow(CreateFlowDocument(block)) { Owner = this };
-        if (editor.ShowDialog() != true) return;
+        var editor = new TextEditorWindow(CreateFlowDocument(block), _caretOffsets.GetValueOrDefault(block.Id, int.MaxValue)) { Owner = this };
+        var accepted = editor.ShowDialog() == true;
+        _caretOffsets[block.Id] = editor.CaretOffset;
+        if (!accepted) return;
 
         var afterXaml = editor.RichTextXaml;
         var afterText = editor.PlainText;
@@ -373,6 +400,56 @@ public partial class MainWindow : Window
     private void Redo_Click(object sender, RoutedEventArgs e)
     {
         if (_history.Redo()) RenderBlocks();
+    }
+
+    private bool IsRectFree(BlockModel block, double x, double y, double width, double height)
+    {
+        const double epsilon = 0.01;
+        if (x < -epsilon || y < -epsilon || x + width > PageCanvas.Width + epsilon || y + height > PageCanvas.Height + epsilon)
+            return false;
+        return _document.Blocks.Where(other => other.Id != block.Id).All(other =>
+            x + width <= other.X + epsilon || other.X + other.Width <= x + epsilon ||
+            y + height <= other.Y + epsilon || other.Y + other.Height <= y + epsilon);
+    }
+
+    private Point FindNearestFreePosition(BlockModel block, double wantedX, double wantedY)
+    {
+        var xs = new HashSet<double> { 0, Math.Max(0, PageCanvas.Width - block.Width),
+            Math.Clamp(wantedX, 0, Math.Max(0, PageCanvas.Width - block.Width)) };
+        var ys = new HashSet<double> { 0, Math.Max(0, PageCanvas.Height - block.Height),
+            Math.Clamp(wantedY, 0, Math.Max(0, PageCanvas.Height - block.Height)) };
+        foreach (var other in _document.Blocks.Where(other => other.Id != block.Id))
+        {
+            xs.Add(Math.Clamp(other.X - block.Width, 0, Math.Max(0, PageCanvas.Width - block.Width)));
+            xs.Add(Math.Clamp(other.X + other.Width, 0, Math.Max(0, PageCanvas.Width - block.Width)));
+            ys.Add(Math.Clamp(other.Y - block.Height, 0, Math.Max(0, PageCanvas.Height - block.Height)));
+            ys.Add(Math.Clamp(other.Y + other.Height, 0, Math.Max(0, PageCanvas.Height - block.Height)));
+        }
+
+        var candidates = from x in xs from y in ys
+                         where IsRectFree(block, x, y, block.Width, block.Height)
+                         orderby Math.Pow(x - wantedX, 2) + Math.Pow(y - wantedY, 2)
+                         select new Point(x, y);
+        return candidates.FirstOrDefault(new Point(0, 0));
+    }
+
+    private (double Width, double Height) FindLargestFreeSize(BlockModel block, double wantedWidth, double wantedHeight)
+    {
+        if (IsRectFree(block, block.X, block.Y, wantedWidth, wantedHeight))
+            return (wantedWidth, wantedHeight);
+
+        var low = 0.0;
+        var high = 1.0;
+        for (var i = 0; i < 24; i++)
+        {
+            var factor = (low + high) / 2;
+            var width = block.Width + (wantedWidth - block.Width) * factor;
+            var height = block.Height + (wantedHeight - block.Height) * factor;
+            if (IsRectFree(block, block.X, block.Y, width, height)) low = factor;
+            else high = factor;
+        }
+        return (Math.Max(45, block.Width + (wantedWidth - block.Width) * low),
+                Math.Max(35, block.Height + (wantedHeight - block.Height) * low));
     }
 
     private void SetBlockPosition(BlockModel block, double x, double y)
@@ -436,8 +513,8 @@ public partial class MainWindow : Window
         SetPageSize();
         foreach (var block in _document.Blocks)
         {
-            block.X = Math.Min(block.X, PageCanvas.Width - block.Width);
-            block.Y = Math.Min(block.Y, PageCanvas.Height - block.Height);
+            var position = FindNearestFreePosition(block, block.X, block.Y);
+            block.X = position.X; block.Y = position.Y;
         }
         var afterPositions = _document.Blocks.ToDictionary(b => b.Id, b => (b.X, b.Y));
         _history.Record(new DelegateCommand("用紙方向を変更",
