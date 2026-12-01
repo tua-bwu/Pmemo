@@ -160,7 +160,7 @@ public partial class MainWindow : Window
                 {
                     var crop = new Int32Rect(block.CropX!.Value, block.CropY!.Value,
                         block.CropWidth!.Value, block.CropHeight!.Value);
-                    if (crop.X >= 0 && crop.Y >= 0 && crop.Right <= bitmap.PixelWidth && crop.Bottom <= bitmap.PixelHeight)
+                    if (crop.X >= 0 && crop.Y >= 0 && crop.X + crop.Width <= bitmap.PixelWidth && crop.Y + crop.Height <= bitmap.PixelHeight)
                     {
                         var cropped = new CroppedBitmap(bitmap, crop);
                         cropped.Freeze();
