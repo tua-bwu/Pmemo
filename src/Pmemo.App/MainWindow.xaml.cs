@@ -345,7 +345,7 @@ public partial class MainWindow : Window
 
         var bold = ToolButton("B", "太字"); bold.FontWeight = FontWeights.Bold;
         var italic = ToolButton("I", "斜体"); italic.FontStyle = FontStyles.Italic;
-        var underline = ToolButton("U", "下線"); underline.TextDecorations = TextDecorations.Underline;
+        var underline = ToolButton("U", "下線"); underline.Content = new TextBlock { Text = "U", TextDecorations = TextDecorations.Underline };
         var strike = ToolButton("abc̶", "取り消し線", 48);
         var subscript = ToolButton("x₂", "下付き文字");
         var superscript = ToolButton("x²", "上付き文字");
