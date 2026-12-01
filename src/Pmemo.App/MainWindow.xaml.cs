@@ -402,6 +402,21 @@ public partial class MainWindow : Window
         if (_history.Redo()) RenderBlocks();
     }
 
+    private void ArrangeBlocksWithoutOverlap()
+    {
+        var blocks = _document.Blocks.ToList();
+        _document.Blocks.Clear();
+        foreach (var block in blocks)
+        {
+            block.Width = Math.Clamp(block.Width, 45, PageCanvas.Width);
+            block.Height = Math.Clamp(block.Height, 35, PageCanvas.Height);
+            var position = FindNearestFreePosition(block, block.X, block.Y);
+            block.X = position.X;
+            block.Y = position.Y;
+            _document.Blocks.Add(block);
+        }
+    }
+
     private bool IsRectFree(BlockModel block, double x, double y, double width, double height)
     {
         const double epsilon = 0.01;
@@ -487,13 +502,7 @@ public partial class MainWindow : Window
         _document.Blocks = restored.Blocks;
         _selectedId = null;
         SetPageSize();
-        foreach (var block in _document.Blocks)
-        {
-            block.Width = Math.Min(block.Width, PageCanvas.Width);
-            block.Height = Math.Min(block.Height, PageCanvas.Height);
-            var position = FindNearestFreePosition(block, block.X, block.Y);
-            block.X = position.X; block.Y = position.Y;
-        }
+        ArrangeBlocksWithoutOverlap();
         RenderBlocks();
     }
 
@@ -522,11 +531,7 @@ public partial class MainWindow : Window
         var beforePositions = _document.Blocks.ToDictionary(b => b.Id, b => (b.X, b.Y));
         _document.Orientation = orientation;
         SetPageSize();
-        foreach (var block in _document.Blocks)
-        {
-            var position = FindNearestFreePosition(block, block.X, block.Y);
-            block.X = position.X; block.Y = position.Y;
-        }
+        ArrangeBlocksWithoutOverlap();
         var afterPositions = _document.Blocks.ToDictionary(b => b.Id, b => (b.X, b.Y));
         _history.Record(new DelegateCommand("用紙方向を変更",
             () => ApplyPageLayout(beforeOrientation, beforePositions),
