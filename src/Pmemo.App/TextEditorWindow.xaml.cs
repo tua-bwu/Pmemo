@@ -27,7 +27,7 @@ public partial class TextEditorWindow : Window
     ];
 
     private readonly List<FontItem> _fonts;
-    private Brush? _textColor = Brushes.Red;
+    private Brush? _textColor = Brushes.Black;
     private readonly int _initialCaretOffset;
 
     public int CaretOffset { get; private set; }
@@ -48,6 +48,8 @@ public partial class TextEditorWindow : Window
         Editor.Document = document;
 
         HookCombo(FontPicker, ApplyFont);
+        FontDropButton.Click += (_, _) => FontPicker.IsDropDownOpen = true;
+        SizeDropButton.Click += (_, _) => SizePicker.IsDropDownOpen = true;
         HookCombo(SizePicker, ApplyTypedSize);
         GrowButton.Click += (_, _) => StepSize(true);
         ShrinkButton.Click += (_, _) => StepSize(false);
@@ -63,6 +65,11 @@ public partial class TextEditorWindow : Window
 
 
         ColorButton.Click += (_, _) => Apply(TextElement.ForegroundProperty, _textColor);
+        ColorMenuButton.Click += (_, _) => ShowColorMenu(ColorMenuButton, TextColors, brush =>
+        {
+            _textColor = brush;
+            Apply(TextElement.ForegroundProperty, brush);
+        });
         // カーソル位置の書式をツールバーに反映する
         Editor.SelectionChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
         Editor.TextChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
