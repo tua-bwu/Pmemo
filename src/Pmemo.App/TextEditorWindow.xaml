@@ -4,25 +4,29 @@
         Title="テキスト編集" Width="760" Height="520" MinWidth="660" MinHeight="360"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}"
-        FontFamily="MS UI Gothic" FontSize="12"
-        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+        FontSize="18"
+        TextOptions.TextFormattingMode="Ideal" UseLayoutRounding="True">
     <Window.Resources>
-        <!-- App.xaml の大きいボタン指定を、この画面では使わない -->
         <Style TargetType="Button">
             <Setter Property="MinWidth" Value="75"/>
-            <Setter Property="MinHeight" Value="23"/>
+            <Setter Property="MinHeight" Value="30"/>
             <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="FontSize" Value="18"/>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="MinHeight" Value="30"/>
         </Style>
     </Window.Resources>
 
     <DockPanel>
-        <ToolBarTray DockPanel.Dock="Top">
+        <ToolBarTray DockPanel.Dock="Top" IsLocked="True">
             <ToolBar>
                 <ComboBox x:Name="FontPicker" Width="170" IsEditable="True" ToolTip="フォント"
                           TextSearch.TextPath="Name" MaxDropDownHeight="360">
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Name}" FontFamily="{Binding Family}" FontSize="14"/>
+                            <TextBlock Text="{Binding Name}" FontFamily="{Binding Family}" FontSize="18"/>
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                     <ComboBox.ItemsPanel>
@@ -31,63 +35,63 @@
                         </ItemsPanelTemplate>
                     </ComboBox.ItemsPanel>
                 </ComboBox>
-                <ComboBox x:Name="SizePicker" Width="52" Margin="3,0,0,0" IsEditable="True" ToolTip="フォント サイズ"/>
-                <Button x:Name="GrowButton" Width="26" ToolTip="フォント サイズの拡大">
-                    <TextBlock FontFamily="Times New Roman"><Run FontSize="15" Text="A"/><Run FontSize="8" Text="▲"/></TextBlock>
+                <ComboBox x:Name="SizePicker" Width="58" Margin="3,0,0,0" IsEditable="True" ToolTip="フォント サイズ"/>
+                <Button x:Name="GrowButton" Width="30" ToolTip="フォント サイズの拡大">
+                    <TextBlock FontFamily="Times New Roman"><Run FontSize="18" Text="A"/><Run FontSize="10" Text="▲"/></TextBlock>
                 </Button>
-                <Button x:Name="ShrinkButton" Width="26" ToolTip="フォント サイズの縮小">
-                    <TextBlock FontFamily="Times New Roman"><Run FontSize="12" Text="A"/><Run FontSize="8" Text="▼"/></TextBlock>
+                <Button x:Name="ShrinkButton" Width="30" ToolTip="フォント サイズの縮小">
+                    <TextBlock FontFamily="Times New Roman"><Run FontSize="15" Text="A"/><Run FontSize="10" Text="▼"/></TextBlock>
                 </Button>
                 <Separator/>
-                <ToggleButton x:Name="BoldButton" Width="23" Height="22" ToolTip="太字 (Ctrl+B)">
-                    <TextBlock Text="B" FontFamily="Times New Roman" FontSize="15" FontWeight="Bold"/>
+                <ToggleButton x:Name="BoldButton" Width="28" Height="30" ToolTip="太字 (Ctrl+B)">
+                    <TextBlock Text="B" FontFamily="Times New Roman" FontSize="18" FontWeight="Bold"/>
                 </ToggleButton>
-                <ToggleButton x:Name="ItalicButton" Width="23" Height="22" ToolTip="斜体 (Ctrl+I)">
-                    <TextBlock Text="I" FontFamily="Times New Roman" FontSize="15" FontStyle="Italic" FontWeight="Bold"/>
+                <ToggleButton x:Name="ItalicButton" Width="28" Height="30" ToolTip="斜体 (Ctrl+I)">
+                    <TextBlock Text="I" FontFamily="Times New Roman" FontSize="18" FontStyle="Italic" FontWeight="Bold"/>
                 </ToggleButton>
-                <ToggleButton x:Name="UnderlineButton" Width="23" Height="22" ToolTip="下線 (Ctrl+U)">
-                    <TextBlock Text="U" FontFamily="Times New Roman" FontSize="15" TextDecorations="Underline"/>
+                <ToggleButton x:Name="UnderlineButton" Width="28" Height="30" ToolTip="下線 (Ctrl+U)">
+                    <TextBlock Text="U" FontFamily="Times New Roman" FontSize="18" TextDecorations="Underline"/>
                 </ToggleButton>
-                <ToggleButton x:Name="StrikeButton" Width="30" Height="22" ToolTip="取り消し線">
-                    <TextBlock Text="abc" FontFamily="Times New Roman" FontSize="13" TextDecorations="Strikethrough"/>
+                <ToggleButton x:Name="StrikeButton" Width="34" Height="30" ToolTip="取り消し線">
+                    <TextBlock Text="abc" FontFamily="Times New Roman" FontSize="15" TextDecorations="Strikethrough"/>
                 </ToggleButton>
-                <ToggleButton x:Name="SubscriptButton" Width="23" Height="22" ToolTip="下付き">
-                    <TextBlock Text="x₂" FontFamily="Times New Roman" FontSize="14"/>
+                <ToggleButton x:Name="SubscriptButton" Width="28" Height="30" ToolTip="下付き">
+                    <TextBlock Text="x₂" FontFamily="Times New Roman" FontSize="17"/>
                 </ToggleButton>
-                <ToggleButton x:Name="SuperscriptButton" Width="23" Height="22" ToolTip="上付き">
-                    <TextBlock Text="x²" FontFamily="Times New Roman" FontSize="14"/>
+                <ToggleButton x:Name="SuperscriptButton" Width="28" Height="30" ToolTip="上付き">
+                    <TextBlock Text="x²" FontFamily="Times New Roman" FontSize="17"/>
                 </ToggleButton>
                 <Separator/>
-                <ToggleButton x:Name="LeftButton" Width="23" Height="22" ToolTip="左揃え">
+                <ToggleButton x:Name="LeftButton" Width="28" Height="30" ToolTip="左揃え">
                     <Path Width="16" Height="14" Stroke="Black" StrokeThickness="1" SnapsToDevicePixels="True"
                           Data="M1,1.5 H15 M1,4.5 H10 M1,7.5 H15 M1,10.5 H10 M1,13.5 H15"/>
                 </ToggleButton>
-                <ToggleButton x:Name="CenterButton" Width="23" Height="22" ToolTip="中央揃え">
+                <ToggleButton x:Name="CenterButton" Width="28" Height="30" ToolTip="中央揃え">
                     <Path Width="16" Height="14" Stroke="Black" StrokeThickness="1" SnapsToDevicePixels="True"
                           Data="M1,1.5 H15 M4,4.5 H12 M1,7.5 H15 M4,10.5 H12 M1,13.5 H15"/>
                 </ToggleButton>
-                <ToggleButton x:Name="RightButton" Width="23" Height="22" ToolTip="右揃え">
+                <ToggleButton x:Name="RightButton" Width="28" Height="30" ToolTip="右揃え">
                     <Path Width="16" Height="14" Stroke="Black" StrokeThickness="1" SnapsToDevicePixels="True"
                           Data="M1,1.5 H15 M6,4.5 H15 M1,7.5 H15 M6,10.5 H15 M1,13.5 H15"/>
                 </ToggleButton>
                 <Separator/>
-                <Button x:Name="HighlightButton" Width="25" ToolTip="蛍光ペン">
+                <Button x:Name="HighlightButton" Width="30" ToolTip="蛍光ペン">
                     <StackPanel>
-                        <TextBlock Text="ab" FontFamily="Times New Roman" FontSize="11" HorizontalAlignment="Center"/>
+                        <TextBlock Text="ab" FontFamily="Times New Roman" FontSize="14" HorizontalAlignment="Center"/>
                         <Rectangle x:Name="HighlightBar" Width="16" Height="4" Fill="Yellow"/>
                     </StackPanel>
                 </Button>
-                <Button x:Name="HighlightMenuButton" Width="13" ToolTip="蛍光ペンの色">
-                    <TextBlock Text="▼" FontSize="7"/>
+                <Button x:Name="HighlightMenuButton" Width="18" ToolTip="蛍光ペンの色">
+                    <TextBlock Text="▼" FontSize="10"/>
                 </Button>
-                <Button x:Name="ColorButton" Width="25" ToolTip="フォントの色">
+                <Button x:Name="ColorButton" Width="30" ToolTip="フォントの色">
                     <StackPanel>
-                        <TextBlock Text="A" FontFamily="Times New Roman" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        <TextBlock Text="A" FontFamily="Times New Roman" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
                         <Rectangle x:Name="ColorBar" Width="16" Height="4" Fill="Red"/>
                     </StackPanel>
                 </Button>
-                <Button x:Name="ColorMenuButton" Width="13" ToolTip="フォントの色の選択">
-                    <TextBlock Text="▼" FontSize="7"/>
+                <Button x:Name="ColorMenuButton" Width="18" ToolTip="フォントの色の選択">
+                    <TextBlock Text="▼" FontSize="10"/>
                 </Button>
             </ToolBar>
         </ToolBarTray>
