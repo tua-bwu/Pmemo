@@ -26,15 +26,8 @@ public partial class TextEditorWindow : Window
         ("オレンジ", Brushes.Orange), ("白", Brushes.White)
     ];
 
-    private static readonly (string Name, Brush? Brush)[] HighlightColors =
-    [
-        ("なし", null), ("黄", Brushes.Yellow), ("明るい緑", Brushes.Lime),
-        ("水色", Brushes.Aqua), ("ピンク", Brushes.Fuchsia), ("灰", Brushes.Silver)
-    ];
-
     private readonly List<FontItem> _fonts;
     private Brush? _textColor = Brushes.Red;
-    private Brush? _highlightColor = Brushes.Yellow;
     private readonly int _initialCaretOffset;
 
     public int CaretOffset { get; private set; }
@@ -70,20 +63,6 @@ public partial class TextEditorWindow : Window
 
 
         ColorButton.Click += (_, _) => Apply(TextElement.ForegroundProperty, _textColor);
-        HighlightButton.Click += (_, _) => Apply(TextElement.BackgroundProperty, _highlightColor);
-        ColorMenuButton.Click += (_, _) => ShowColorMenu(ColorMenuButton, TextColors, brush =>
-        {
-            _textColor = brush;
-            ColorBar.Fill = brush;
-            Apply(TextElement.ForegroundProperty, brush);
-        });
-        HighlightMenuButton.Click += (_, _) => ShowColorMenu(HighlightMenuButton, HighlightColors, brush =>
-        {
-            _highlightColor = brush;
-            HighlightBar.Fill = brush ?? Brushes.Transparent;
-            Apply(TextElement.BackgroundProperty, brush);
-        });
-
         // カーソル位置の書式をツールバーに反映する
         Editor.SelectionChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
         Editor.TextChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
