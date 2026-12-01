@@ -363,7 +363,8 @@ public partial class MainWindow : Window
         underline.Click += (_, _) =>
         {
             var current = input.Selection.GetPropertyValue(Inline.TextDecorationsProperty);
-            ApplyToSelection(Inline.TextDecorationsProperty, current == DependencyProperty.UnsetValue ? TextDecorations.Underline : null!);
+            var hasUnderline = current is TextDecorationCollection decorations && decorations.Count > 0;
+            ApplyToSelection(Inline.TextDecorationsProperty, hasUnderline ? new TextDecorationCollection() : TextDecorations.Underline);
         };
 
         ok.Click += (_, _) =>
@@ -453,6 +454,11 @@ public partial class MainWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (IsTextEditing())
+        {
+            base.OnPreviewKeyDown(e);
+            return;
+        }
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z) { Undo_Click(this, new RoutedEventArgs()); e.Handled = true; }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y) { Redo_Click(this, new RoutedEventArgs()); e.Handled = true; }
         else if (e.Key == Key.Delete && _selectedId is Guid id && !IsTextEditing())
