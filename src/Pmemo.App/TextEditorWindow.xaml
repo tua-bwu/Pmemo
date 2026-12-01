@@ -53,16 +53,6 @@
                     <TextBlock Text="U" FontFamily="Times New Roman" FontSize="18" TextDecorations="Underline"/>
                 </ToggleButton>
                 <Separator/>
-                <Separator/>
-                <Button x:Name="HighlightButton" Width="30" ToolTip="蛍光ペン">
-                    <StackPanel>
-                        <TextBlock Text="ab" FontFamily="Times New Roman" FontSize="14" HorizontalAlignment="Center"/>
-                        <Rectangle x:Name="HighlightBar" Width="16" Height="4" Fill="Yellow"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="HighlightMenuButton" Width="18" ToolTip="蛍光ペンの色">
-                    <TextBlock Text="▼" FontSize="10"/>
-                </Button>
                 <Button x:Name="ColorButton" Width="30" ToolTip="フォントの色">
                     <StackPanel>
                         <TextBlock Text="A" FontFamily="Times New Roman" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
