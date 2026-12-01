@@ -4,6 +4,14 @@
         Title="かんたん紙面作成ソフト" Width="1280" Height="900"
         MinWidth="900" MinHeight="650" WindowStartupLocation="CenterScreen">
     <DockPanel Background="#E9EDF2">
+        <DockPanel.Resources>
+            <Style TargetType="{x:Type Button}">
+                <Setter Property="FontSize" Value="18"/>
+                <Setter Property="MinHeight" Value="42"/>
+                <Setter Property="Padding" Value="14,7"/>
+                <Setter Property="Margin" Value="4,2"/>
+            </Style>
+        </DockPanel.Resources>
         <Border DockPanel.Dock="Top" Background="#FFFFFF" Padding="8" BorderBrush="#D5DCE5" BorderThickness="0,0,0,1">
             <WrapPanel VerticalAlignment="Center">
                 <Button Content="写真を入れる" Click="AddPhoto_Click"/>
