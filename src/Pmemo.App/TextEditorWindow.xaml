@@ -22,7 +22,7 @@
     <DockPanel>
         <ToolBarTray DockPanel.Dock="Top" IsLocked="True">
             <ToolBar>
-                <ComboBox x:Name="FontPicker" Width="170" IsEditable="True" ToolTip="フォント"
+                <ComboBox x:Name="FontPicker" Width="340" IsEditable="True" ToolTip="フォント"
                           TextSearch.TextPath="Name" MaxDropDownHeight="360">
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
@@ -35,7 +35,7 @@
                         </ItemsPanelTemplate>
                     </ComboBox.ItemsPanel>
                 </ComboBox>
-                <ComboBox x:Name="SizePicker" Width="58" Margin="3,0,0,0" IsEditable="True" ToolTip="フォント サイズ"/>
+                <ComboBox x:Name="SizePicker" Width="116" Margin="3,0,0,0" IsEditable="True" ToolTip="フォント サイズ"/>
                 <Button x:Name="GrowButton" Width="30" ToolTip="フォント サイズの拡大">
                     <TextBlock FontFamily="Times New Roman"><Run FontSize="18" Text="A"/><Run FontSize="10" Text="▲"/></TextBlock>
                 </Button>
@@ -52,28 +52,7 @@
                 <ToggleButton x:Name="UnderlineButton" Width="28" Height="30" ToolTip="下線 (Ctrl+U)">
                     <TextBlock Text="U" FontFamily="Times New Roman" FontSize="18" TextDecorations="Underline"/>
                 </ToggleButton>
-                <ToggleButton x:Name="StrikeButton" Width="34" Height="30" ToolTip="取り消し線">
-                    <TextBlock Text="abc" FontFamily="Times New Roman" FontSize="15" TextDecorations="Strikethrough"/>
-                </ToggleButton>
-                <ToggleButton x:Name="SubscriptButton" Width="28" Height="30" ToolTip="下付き">
-                    <TextBlock Text="x₂" FontFamily="Times New Roman" FontSize="17"/>
-                </ToggleButton>
-                <ToggleButton x:Name="SuperscriptButton" Width="28" Height="30" ToolTip="上付き">
-                    <TextBlock Text="x²" FontFamily="Times New Roman" FontSize="17"/>
-                </ToggleButton>
                 <Separator/>
-                <ToggleButton x:Name="LeftButton" Width="28" Height="30" ToolTip="左揃え">
-                    <Path Width="16" Height="14" Stroke="Black" StrokeThickness="1" SnapsToDevicePixels="True"
-                          Data="M1,1.5 H15 M1,4.5 H10 M1,7.5 H15 M1,10.5 H10 M1,13.5 H15"/>
-                </ToggleButton>
-                <ToggleButton x:Name="CenterButton" Width="28" Height="30" ToolTip="中央揃え">
-                    <Path Width="16" Height="14" Stroke="Black" StrokeThickness="1" SnapsToDevicePixels="True"
-                          Data="M1,1.5 H15 M4,4.5 H12 M1,7.5 H15 M4,10.5 H12 M1,13.5 H15"/>
-                </ToggleButton>
-                <ToggleButton x:Name="RightButton" Width="28" Height="30" ToolTip="右揃え">
-                    <Path Width="16" Height="14" Stroke="Black" StrokeThickness="1" SnapsToDevicePixels="True"
-                          Data="M1,1.5 H15 M6,4.5 H15 M1,7.5 H15 M6,10.5 H15 M1,13.5 H15"/>
-                </ToggleButton>
                 <Separator/>
                 <Button x:Name="HighlightButton" Width="30" ToolTip="蛍光ペン">
                     <StackPanel>
