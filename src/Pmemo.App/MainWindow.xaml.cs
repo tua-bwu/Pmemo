@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -132,10 +131,6 @@ public partial class MainWindow : Window
         border.MouseLeftButtonDown += Block_MouseLeftButtonDown;
         border.MouseMove += Block_MouseMove;
         border.MouseLeftButtonUp += Block_MouseLeftButtonUp;
-        border.MouseLeftButtonDown += (_, args) =>
-        {
-            if (args.ClickCount == 2 && block.Kind == "Text") { args.Handled = true; EditText(block); }
-        };
 
         var resize = new Thumb
         {
@@ -144,13 +139,22 @@ public partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -2, -2),
             ToolTip = "ドラッグしてサイズ変更"
         };
+        resize.DragStarted += (_, _) => _resizeSnapshot = JsonSerializer.Serialize(_document);
         resize.DragDelta += (_, args) =>
         {
-            PushUndo();
             block.Width = Math.Max(45, block.Width + args.HorizontalChange);
             block.Height = Math.Max(35, block.Height + args.VerticalChange);
             border.Width = block.Width;
             border.Height = block.Height;
+        };
+        resize.DragCompleted += (_, _) =>
+        {
+            if (_resizeSnapshot is not null)
+            {
+                _undo.Push(_resizeSnapshot);
+                _resizeSnapshot = null;
+                _redo.Clear();
+            }
         };
         grid.Children.Add(resize);
         return border;
@@ -159,11 +163,21 @@ public partial class MainWindow : Window
     private Point _dragStart;
     private Point _blockStart;
     private Guid? _dragId;
+    private string? _dragSnapshot;
+    private string? _resizeSnapshot;
 
     private void Block_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement element || element.Tag is not Guid id) return;
+        if (e.ClickCount == 2 && FindBlock(id).Kind == "Text")
+        {
+            Select(id);
+            EditText(FindBlock(id));
+            e.Handled = true;
+            return;
+        }
         Select(id);
+        _dragSnapshot = JsonSerializer.Serialize(_document);
         _dragId = id;
         _dragStart = e.GetPosition(PageCanvas);
         var block = FindBlock(id);
@@ -191,7 +205,6 @@ public partial class MainWindow : Window
         if (sender is UIElement element) element.ReleaseMouseCapture();
     }
 
-    private string? _dragSnapshot;
     private void PushUndoFromDrag()
     {
         if (_dragSnapshot is not null) { _undo.Push(_dragSnapshot); _dragSnapshot = null; _redo.Clear(); }
