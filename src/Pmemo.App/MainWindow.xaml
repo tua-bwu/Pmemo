@@ -1,0 +1,28 @@
+<Window x:Class="Pmemo.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="かんたん紙面作成ソフト" Width="1280" Height="900"
+        MinWidth="900" MinHeight="650" WindowStartupLocation="CenterScreen">
+    <DockPanel Background="#E9EDF2">
+        <Border DockPanel.Dock="Top" Background="#FFFFFF" Padding="8" BorderBrush="#D5DCE5" BorderThickness="0,0,0,1">
+            <WrapPanel VerticalAlignment="Center">
+                <Button Content="写真を入れる" Click="AddPhoto_Click"/>
+                <Button Content="文章を入れる" Click="AddText_Click"/>
+                <Button Content="元に戻す" Click="Undo_Click"/>
+                <Button Content="やり直す" Click="Redo_Click"/>
+                <Button Content="保存" Click="Save_Click"/>
+                <Button Content="開く" Click="Open_Click"/>
+                <Separator Width="1" Margin="8,4" Background="#CBD2DC"/>
+                <Button Content="A4 縦" Click="Portrait_Click"/>
+                <Button Content="A4 横" Click="Landscape_Click"/>
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="18,0,8,0" FontSize="15" Foreground="#435064"/>
+            </WrapPanel>
+        </Border>
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <Grid x:Name="Workspace" Margin="28" HorizontalAlignment="Center" VerticalAlignment="Top">
+                <Border x:Name="Paper" Background="White" BorderBrush="#B8C1CC" BorderThickness="1" Effect="{DynamicResource {x:Static SystemParameters.DropShadowKey}}"/>
+                <Canvas x:Name="PageCanvas" Background="Transparent" ClipToBounds="True"/>
+            </Grid>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
