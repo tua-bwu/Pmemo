@@ -1,0 +1,105 @@
+<Window x:Class="Pmemo.App.TextEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="テキスト編集" Width="760" Height="520" MinWidth="660" MinHeight="360"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}"
+        FontFamily="MS UI Gothic" FontSize="12"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+    <Window.Resources>
+        <!-- App.xaml の大きいボタン指定を、この画面では使わない -->
+        <Style TargetType="Button">
+            <Setter Property="MinWidth" Value="75"/>
+            <Setter Property="MinHeight" Value="23"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <ToolBarTray DockPanel.Dock="Top">
+            <ToolBar>
+                <ComboBox x:Name="FontPicker" Width="170" IsEditable="True" ToolTip="フォント"
+                          TextSearch.TextPath="Name" MaxDropDownHeight="360">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Name}" FontFamily="{Binding Family}" FontSize="14"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                    <ComboBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel/>
+                        </ItemsPanelTemplate>
+                    </ComboBox.ItemsPanel>
+                </ComboBox>
+                <ComboBox x:Name="SizePicker" Width="52" Margin="3,0,0,0" IsEditable="True" ToolTip="フォント サイズ"/>
+                <Button x:Name="GrowButton" Width="26" ToolTip="フォント サイズの拡大">
+                    <TextBlock FontFamily="Times New Roman"><Run FontSize="15" Text="A"/><Run FontSize="8" Text="▲"/></TextBlock>
+                </Button>
+                <Button x:Name="ShrinkButton" Width="26" ToolTip="フォント サイズの縮小">
+                    <TextBlock FontFamily="Times New Roman"><Run FontSize="12" Text="A"/><Run FontSize="8" Text="▼"/></TextBlock>
+                </Button>
+                <Separator/>
+                <ToggleButton x:Name="BoldButton" Width="23" Height="22" ToolTip="太字 (Ctrl+B)">
+                    <TextBlock Text="B" FontFamily="Times New Roman" FontSize="15" FontWeight="Bold"/>
+                </ToggleButton>
+                <ToggleButton x:Name="ItalicButton" Width="23" Height="22" ToolTip="斜体 (Ctrl+I)">
+                    <TextBlock Text="I" FontFamily="Times New Roman" FontSize="15" FontStyle="Italic" FontWeight="Bold"/>
+                </ToggleButton>
+                <ToggleButton x:Name="UnderlineButton" Width="23" Height="22" ToolTip="下線 (Ctrl+U)">
+                    <TextBlock Text="U" FontFamily="Times New Roman" FontSize="15" TextDecorations="Underline"/>
+                </ToggleButton>
+                <ToggleButton x:Name="StrikeButton" Width="30" Height="22" ToolTip="取り消し線">
+                    <TextBlock Text="abc" FontFamily="Times New Roman" FontSize="13" TextDecorations="Strikethrough"/>
+                </ToggleButton>
+                <ToggleButton x:Name="SubscriptButton" Width="23" Height="22" ToolTip="下付き">
+                    <TextBlock Text="x₂" FontFamily="Times New Roman" FontSize="14"/>
+                </ToggleButton>
+                <ToggleButton x:Name="SuperscriptButton" Width="23" Height="22" ToolTip="上付き">
+                    <TextBlock Text="x²" FontFamily="Times New Roman" FontSize="14"/>
+                </ToggleButton>
+                <Separator/>
+                <ToggleButton x:Name="LeftButton" Width="23" Height="22" ToolTip="左揃え">
+                    <Path Width="16" Height="14" Stroke="Black" StrokeThickness="1" SnapsToDevicePixels="True"
+                          Data="M1,1.5 H15 M1,4.5 H10 M1,7.5 H15 M1,10.5 H10 M1,13.5 H15"/>
+                </ToggleButton>
+                <ToggleButton x:Name="CenterButton" Width="23" Height="22" ToolTip="中央揃え">
+                    <Path Width="16" Height="14" Stroke="Black" StrokeThickness="1" SnapsToDevicePixels="True"
+                          Data="M1,1.5 H15 M4,4.5 H12 M1,7.5 H15 M4,10.5 H12 M1,13.5 H15"/>
+                </ToggleButton>
+                <ToggleButton x:Name="RightButton" Width="23" Height="22" ToolTip="右揃え">
+                    <Path Width="16" Height="14" Stroke="Black" StrokeThickness="1" SnapsToDevicePixels="True"
+                          Data="M1,1.5 H15 M6,4.5 H15 M1,7.5 H15 M6,10.5 H15 M1,13.5 H15"/>
+                </ToggleButton>
+                <Separator/>
+                <Button x:Name="HighlightButton" Width="25" ToolTip="蛍光ペン">
+                    <StackPanel>
+                        <TextBlock Text="ab" FontFamily="Times New Roman" FontSize="11" HorizontalAlignment="Center"/>
+                        <Rectangle x:Name="HighlightBar" Width="16" Height="4" Fill="Yellow"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="HighlightMenuButton" Width="13" ToolTip="蛍光ペンの色">
+                    <TextBlock Text="▼" FontSize="7"/>
+                </Button>
+                <Button x:Name="ColorButton" Width="25" ToolTip="フォントの色">
+                    <StackPanel>
+                        <TextBlock Text="A" FontFamily="Times New Roman" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        <Rectangle x:Name="ColorBar" Width="16" Height="4" Fill="Red"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="ColorMenuButton" Width="13" ToolTip="フォントの色の選択">
+                    <TextBlock Text="▼" FontSize="7"/>
+                </Button>
+            </ToolBar>
+        </ToolBarTray>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="8">
+            <Button x:Name="OkButton" Content="OK" IsDefault="True"/>
+            <Button Content="キャンセル" IsCancel="True"/>
+        </StackPanel>
+
+        <RichTextBox x:Name="Editor" AcceptsTab="True" Padding="6" UndoLimit="100"
+                     IsInactiveSelectionHighlightEnabled="True"
+                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                     TextOptions.TextFormattingMode="Ideal"/>
+    </DockPanel>
+</Window>
