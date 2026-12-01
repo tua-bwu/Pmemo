@@ -75,11 +75,17 @@ internal sealed class UndoManager
     {
         while (_undo.Count + _redo.Count > MaxCommands || _historyBytes > MaxHistoryBytes)
         {
-            var oldest = _undo.First ?? _redo.First;
-            if (oldest is null) break;
-            _historyBytes -= oldest.Value.EstimatedBytes;
-            if (ReferenceEquals(oldest.List, _undo)) _undo.RemoveFirst();
-            else _redo.RemoveFirst();
+            if (_undo.First is { } oldestUndo)
+            {
+                _historyBytes -= oldestUndo.Value.EstimatedBytes;
+                _undo.RemoveFirst();
+            }
+            else
+            {
+                // Undo側が空ならRedo履歴は連続した操作列なので、一部だけ残すと順序が壊れる。
+                _redo.Clear();
+                _historyBytes = 0;
+            }
         }
     }
 }
