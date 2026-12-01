@@ -72,7 +72,13 @@ public partial class MainWindow : Window
     private void AddText_Click(object sender, RoutedEventArgs e)
     {
         var block = new BlockModel { Width = 260, Height = 110, Text = "", FontSize = 10.5 * 96.0 / 72.0 };
-        var position = FindNearestFreePosition(block, 40, 40);
+        Point position;
+        try { position = FindNearestFreePosition(block, 40, 40); }
+        catch (InvalidOperationException)
+        {
+            MessageBox.Show("紙面に配置できる空き領域がありません。", "配置できません", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         block.X = position.X; block.Y = position.Y;
         _document.Blocks.Add(block);
         _history.Record(new DelegateCommand("テキストを追加", () => _document.Blocks.Remove(block), () => _document.Blocks.Add(block)));
