@@ -184,6 +184,13 @@ public sealed class ImageCropWindow : Window
 
     private void UpdateImage()
     {
+        // トリミング枠が画像の外へ出ないよう、画像位置を制限する。
+        var minLeft = _frameLeft + _frameWidth - _image.Width;
+        var maxLeft = _frameLeft;
+        var minTop = _frameTop + _frameHeight - _image.Height;
+        var maxTop = _frameTop;
+        _imageLeft = Math.Clamp(_imageLeft, minLeft, maxLeft);
+        _imageTop = Math.Clamp(_imageTop, minTop, maxTop);
         Canvas.SetLeft(_image, _imageLeft);
         Canvas.SetTop(_image, _imageTop);
     }
