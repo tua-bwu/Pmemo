@@ -59,15 +59,11 @@ public partial class TextEditorWindow : Window
         UnderlineButton.Click += (_, _) => Execute(EditingCommands.ToggleUnderline);
 
 
-
-
-
-
-
         ColorButton.Click += (_, _) => Apply(TextElement.ForegroundProperty, _textColor);
         ColorMenuButton.Click += (_, _) => ShowColorMenu(ColorMenuButton, TextColors, brush =>
         {
             _textColor = brush;
+            ColorBar.Fill = brush ?? Brushes.Black;
             Apply(TextElement.ForegroundProperty, brush);
         });
         // カーソル位置の書式をツールバーに反映する
@@ -161,6 +157,11 @@ public partial class TextEditorWindow : Window
     private void SyncToolbar()
     {
         var selection = Editor.Selection;
+        if (selection.GetPropertyValue(TextElement.ForegroundProperty) is Brush selectedBrush)
+        {
+            _textColor = selectedBrush;
+            ColorBar.Fill = selectedBrush;
+        }
 
         var family = selection.GetPropertyValue(TextElement.FontFamilyProperty) as FontFamily;
         var item = family is null ? null : _fonts.FirstOrDefault(f =>
