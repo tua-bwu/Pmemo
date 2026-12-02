@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Pmemo.App.Models;
 
 namespace Pmemo.App;
 
@@ -14,6 +15,7 @@ public partial class TextEditorWindow : Window
     public sealed record TextEditStep(string BeforeXaml, string BeforeText, string AfterXaml, string AfterText);
 
     private readonly UndoManager _history;
+    private readonly BlockModel _block;
     private bool _restoring;
     private readonly int _initialHistoryCount;
     private string _lastXaml = "";
@@ -36,9 +38,10 @@ public partial class TextEditorWindow : Window
 
     public int CaretOffset { get; private set; }
 
-    internal TextEditorWindow(FlowDocument document, UndoManager history, int caretOffset = int.MaxValue)
+    internal TextEditorWindow(FlowDocument document, BlockModel block, UndoManager history, int caretOffset = int.MaxValue)
     {
         InitializeComponent();
+        _block = block;
         _history = history;
         _initialHistoryCount = history.UndoCount;
         _initialCaretOffset = caretOffset;
@@ -140,19 +143,21 @@ public partial class TextEditorWindow : Window
         var afterXaml = currentXaml;
         var afterText = currentText;
         _history.Record(new DelegateCommand("テキスト編集",
-            () => RestoreEditorState(beforeXaml, beforeText),
-            () => RestoreEditorState(afterXaml, afterText),
+            () => { _block.RichTextXaml = beforeXaml; _block.Text = beforeText; },
+            () => { _block.RichTextXaml = afterXaml; _block.Text = afterText; },
             (beforeXaml.Length + afterXaml.Length) * sizeof(char)));
+        _block.RichTextXaml = afterXaml;
+        _block.Text = afterText;
         _lastXaml = currentXaml;
         _lastText = currentText;
     }
 
-    private void RestoreEditorState(string xaml, string text)
+    private void LoadBlockTextIntoEditor()
     {
         _restoring = true;
         try
         {
-            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(xaml));
+            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(_block.RichTextXaml));
             new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd).Load(stream, DataFormats.Xaml);
             _lastXaml = RichTextXaml;
             _lastText = PlainText;
@@ -171,13 +176,7 @@ public partial class TextEditorWindow : Window
         base.OnClosed(e);
     }
 
-    private void SyncAfterHistory()
-    {
-        _lastXaml = RichTextXaml;
-        _lastText = PlainText;
-        SyncToolbar();
-        UpdateCaretOffset();
-    }
+    private void SyncAfterHistory() => LoadBlockTextIntoEditor();
 
     private void UpdateCaretOffset()
     {
