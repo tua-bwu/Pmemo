@@ -225,9 +225,11 @@ public sealed class ImageCropWindow : Window
     private void UpdateImage()
     {
         // トリミング枠が画像の外へ出ないよう、画像位置を制限する。
-        var minLeft = _frameLeft + _frameWidth - _image.Width;
+        // 浮動小数点の丸め誤差で画像寸法が枠より極小量小さくなる場合がある。
+        // その場合も Clamp の最小値が最大値を超えないよう、境界を正規化する。
+        var minLeft = Math.Min(_frameLeft, _frameLeft + _frameWidth - _image.Width);
         var maxLeft = _frameLeft;
-        var minTop = _frameTop + _frameHeight - _image.Height;
+        var minTop = Math.Min(_frameTop, _frameTop + _frameHeight - _image.Height);
         var maxTop = _frameTop;
         _imageLeft = Math.Clamp(_imageLeft, minLeft, maxLeft);
         _imageTop = Math.Clamp(_imageTop, minTop, maxTop);
