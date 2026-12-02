@@ -44,6 +44,8 @@ internal sealed class UndoManager
         TrimHistory();
     }
 
+    public int UndoCount => _undo.Count;
+
     public bool Undo()
     {
         if (_undo.Last is null) return false;
