@@ -27,3 +27,7 @@ Visual Studio 2026等で `src/Pmemo.App/Pmemo.App.csproj` を開いて実行し�
 
 ## 今後の実装予定
 図形とテキストの連動、自動レイアウト、写真の表示位置・トリミング調整、明るさ・コントラスト・ガンマ調整、印刷・PDF出力を順次追加します。
+
+## 開発メモ
+構成は `CLAUDE.md` を参照。`src/Pmemo.Core`（ロジック）と `src/Pmemo.App`（WPF画面）に分かれ、
+`tests/Pmemo.Core.Tests` の単体テストが CI で実行されます。

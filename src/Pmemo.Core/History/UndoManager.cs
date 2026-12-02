@@ -1,6 +1,7 @@
-namespace Pmemo.App;
+// 役割: 操作履歴（元に戻す／やり直し）。画面に依存しない。
+namespace Pmemo.Core.History;
 
-internal interface IUndoableCommand
+public interface IUndoableCommand
 {
     string Name { get; }
     long EstimatedBytes { get; }
@@ -8,7 +9,7 @@ internal interface IUndoableCommand
     void Redo();
 }
 
-internal sealed class DelegateCommand : IUndoableCommand
+public sealed class DelegateCommand : IUndoableCommand
 {
     private readonly Action _undo;
     private readonly Action _redo;
@@ -27,7 +28,7 @@ internal sealed class DelegateCommand : IUndoableCommand
     public void Redo() => _redo();
 }
 
-internal sealed class UndoManager
+public sealed class UndoManager
 {
     private const int MaxCommands = 500;
     private const long MaxHistoryBytes = 32 * 1024 * 1024;
@@ -45,6 +46,7 @@ internal sealed class UndoManager
     }
 
     public int UndoCount => _undo.Count;
+    public int RedoCount => _redo.Count;
 
     public bool Undo()
     {
