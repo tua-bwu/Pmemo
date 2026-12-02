@@ -13,13 +13,10 @@ public partial class TextEditorWindow : Window
 {
     public sealed record TextEditStep(string BeforeXaml, string BeforeText, string AfterXaml, string AfterText);
 
-    private readonly List<TextEditStep> _editSteps = [];
+    private readonly UndoManager _history;
+    private bool _restoring;
     private string _lastXaml = "";
     private string _lastText = "";
-    public IReadOnlyList<TextEditStep> EditSteps
-    {
-        get { CaptureEditStep(); return _editSteps; }
-    }
     private sealed record FontItem(string Name, FontFamily Family);
 
     private static readonly double[] Sizes =
@@ -38,9 +35,10 @@ public partial class TextEditorWindow : Window
 
     public int CaretOffset { get; private set; }
 
-    public TextEditorWindow(FlowDocument document, int caretOffset = int.MaxValue)
+    public TextEditorWindow(FlowDocument document, UndoManager history, int caretOffset = int.MaxValue)
     {
         InitializeComponent();
+        _history = history;
         _initialCaretOffset = caretOffset;
 
         // 日本語Windowsでの表示名（ＭＳ 明朝、游ゴシックなど）で並べる
@@ -99,6 +97,8 @@ public partial class TextEditorWindow : Window
         // カーソル位置の書式をツールバーに反映する
         Editor.SelectionChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
         Editor.TextChanged += (_, _) => { CaptureEditStep(); SyncToolbar(); UpdateCaretOffset(); };
+        UndoTextButton.Click += (_, _) => { if (_history.Undo()) SyncAfterHistory(); };
+        RedoTextButton.Click += (_, _) => { if (_history.Redo()) SyncAfterHistory(); };
         OkButton.Click += (_, _) => DialogResult = true;
         Loaded += (_, _) =>
         {
@@ -116,12 +116,43 @@ public partial class TextEditorWindow : Window
 
     private void CaptureEditStep()
     {
+        if (_restoring) return;
         var currentXaml = RichTextXaml;
         var currentText = PlainText;
         if (currentXaml == _lastXaml && currentText == _lastText) return;
-        _editSteps.Add(new TextEditStep(_lastXaml, _lastText, currentXaml, currentText));
+        var beforeXaml = _lastXaml;
+        var beforeText = _lastText;
+        var afterXaml = currentXaml;
+        var afterText = currentText;
+        _history.Record(new DelegateCommand("テキスト編集",
+            () => RestoreEditorState(beforeXaml, beforeText),
+            () => RestoreEditorState(afterXaml, afterText),
+            (beforeXaml.Length + afterXaml.Length) * sizeof(char)));
         _lastXaml = currentXaml;
         _lastText = currentText;
+    }
+
+    private void RestoreEditorState(string xaml, string text)
+    {
+        _restoring = true;
+        try
+        {
+            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(xaml));
+            new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd).Load(stream, DataFormats.Xaml);
+            _lastXaml = RichTextXaml;
+            _lastText = PlainText;
+            UpdateCaretOffset();
+            SyncToolbar();
+        }
+        finally { _restoring = false; }
+    }
+
+    private void SyncAfterHistory()
+    {
+        _lastXaml = RichTextXaml;
+        _lastText = PlainText;
+        SyncToolbar();
+        UpdateCaretOffset();
     }
 
     private void UpdateCaretOffset()
