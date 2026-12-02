@@ -169,7 +169,6 @@ public partial class MainWindow : Window
             Tag = block.Id
         };
         var grid = new Grid();
-        double? imageAspectRatio = null;
         if (block.Kind == "Image" && block.ImageBase64 is not null)
         {
             try
@@ -185,7 +184,6 @@ public partial class MainWindow : Window
                     cropped.Freeze();
                     displaySource = cropped;
                 }
-                imageAspectRatio = displaySource.PixelWidth / (double)displaySource.PixelHeight;
                 grid.Children.Add(new Image { Stretch = stretch, Source = displaySource });
             }
             catch { grid.Children.Add(new TextBlock { Text = "画像を表示できません", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }); }
@@ -219,25 +217,8 @@ public partial class MainWindow : Window
         resize.DragStarted += (_, _) => _resizeStart = (block.Width, block.Height);
         resize.DragDelta += (_, args) =>
         {
-            double wantedWidth;
-            double wantedHeight;
-            if (imageAspectRatio is double ratio && ratio > 0)
-            {
-                // 画像は縦横比を維持し、トリミング画像全体が表示される形でサイズ変更する。
-                var widthChange = Math.Abs(args.HorizontalChange / Math.Max(1, block.Width));
-                var heightChange = Math.Abs(args.VerticalChange / Math.Max(1, block.Height));
-                wantedWidth = widthChange >= heightChange
-                    ? block.Width + args.HorizontalChange
-                    : (block.Height + args.VerticalChange) * ratio;
-                wantedWidth = Math.Max(Math.Max(45, 35 * ratio), wantedWidth);
-                wantedHeight = wantedWidth / ratio;
-            }
-            else
-            {
-                wantedWidth = Math.Max(45, block.Width + args.HorizontalChange);
-                wantedHeight = Math.Max(35, block.Height + args.VerticalChange);
-            }
-
+            var wantedWidth = Math.Max(45, block.Width + args.HorizontalChange);
+            var wantedHeight = Math.Max(35, block.Height + args.VerticalChange);
             var size = FindLargestFreeSize(block, wantedWidth, wantedHeight);
             block.Width = size.Width;
             block.Height = size.Height;
