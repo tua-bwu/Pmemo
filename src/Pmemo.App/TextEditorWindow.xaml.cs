@@ -15,6 +15,8 @@ public partial class TextEditorWindow : Window
 
     private readonly UndoManager _history;
     private bool _restoring;
+    private readonly int _initialHistoryCount;
+    private readonly string _initialXaml;
     private string _lastXaml = "";
     private string _lastText = "";
     private sealed record FontItem(string Name, FontFamily Family);
@@ -39,6 +41,7 @@ public partial class TextEditorWindow : Window
     {
         InitializeComponent();
         _history = history;
+        _initialHistoryCount = history.UndoCount;
         _initialCaretOffset = caretOffset;
 
         // 日本語Windowsでの表示名（ＭＳ 明朝、游ゴシックなど）で並べる
@@ -52,6 +55,7 @@ public partial class TextEditorWindow : Window
         Editor.Document = document;
         _lastXaml = RichTextXaml;
         _lastText = PlainText;
+        _initialXaml = _lastXaml;
 
         HookCombo(FontPicker, ApplyFont);
         FontDropButton.Click += (_, _) => FontPicker.IsDropDownOpen = true;
@@ -95,6 +99,19 @@ public partial class TextEditorWindow : Window
             });
         };
         // カーソル位置の書式をツールバーに反映する
+        Editor.PreviewKeyDown += (_, e) =>
+        {
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z)
+            {
+                if (_history.Undo()) SyncAfterHistory();
+                e.Handled = true;
+            }
+            else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y)
+            {
+                if (_history.Redo()) SyncAfterHistory();
+                e.Handled = true;
+            }
+        };
         Editor.SelectionChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
         Editor.TextChanged += (_, _) => { CaptureEditStep(); SyncToolbar(); UpdateCaretOffset(); };
         UndoTextButton.Click += (_, _) => { if (_history.Undo()) SyncAfterHistory(); };
@@ -145,6 +162,15 @@ public partial class TextEditorWindow : Window
             SyncToolbar();
         }
         finally { _restoring = false; }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (DialogResult != true)
+        {
+            while (_history.UndoCount > _initialHistoryCount && _history.Undo()) { }
+        }
+        base.OnClosed(e);
     }
 
     private void SyncAfterHistory()
