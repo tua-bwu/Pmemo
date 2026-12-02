@@ -445,7 +445,7 @@ public partial class MainWindow : Window
     {
         if (!_textHistories.TryGetValue(block.Id, out var textHistory))
             _textHistories[block.Id] = textHistory = new UndoManager();
-        var editor = new TextEditorWindow(CreateFlowDocument(block), textHistory,
+        var editor = new TextEditorWindow(CreateFlowDocument(block), block, textHistory,
             _caretOffsets.GetValueOrDefault(block.Id, int.MaxValue)) { Owner = this };
         var accepted = editor.ShowDialog() == true;
         _caretOffsets[block.Id] = editor.CaretOffset;
