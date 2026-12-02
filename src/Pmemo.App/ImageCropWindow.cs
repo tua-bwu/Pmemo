@@ -183,7 +183,9 @@ public sealed class ImageCropWindow : Window
 
     private void Wheel(object sender, MouseWheelEventArgs e)
     {
-        var anchor = e.GetPosition(_canvas);
+        // 拡大縮小の基準はマウス位置ではなく白枠の中心に固定する。
+        // これにより、操作中にトリミング対象が枠内で不必要に移動しない。
+        var anchor = new Point(_frameLeft + _frameWidth / 2, _frameTop + _frameHeight / 2);
         var min = Math.Max(_frameWidth / _source.PixelWidth, _frameHeight / _source.PixelHeight);
         var next = Math.Clamp(_scale * (e.Delta > 0 ? 1.12 : 1 / 1.12), min, min * 30);
         if (Math.Abs(next - _scale) < 0.000001) return;
