@@ -40,8 +40,8 @@
                             HorizontalAlignment="Right" VerticalAlignment="Center" Focusable="False"
                             ToolTip="フォント一覧を開く" Content="▼" FontSize="10"/>
                 </Grid>
-                <Grid Width="80" Height="30" Margin="3,0,0,0" ToolBar.OverflowMode="Never">
-                    <ComboBox x:Name="SizePicker" Width="80" Padding="0,0,36,0" IsEditable="True" ToolTip="フォント サイズ"/>
+                <Grid Width="120" Height="30" Margin="3,0,0,0" ToolBar.OverflowMode="Never">
+                    <ComboBox x:Name="SizePicker" Width="120" Padding="0,0,36,0" IsEditable="True" ToolTip="フォント サイズ"/>
                     <Button x:Name="SizeDropButton" MinWidth="0" Width="36" Height="30" Padding="0" Margin="0"
                             HorizontalAlignment="Right" VerticalAlignment="Center" Focusable="False"
                             ToolTip="フォントサイズ一覧を開く" Content="▼" FontSize="10"/>
@@ -62,7 +62,7 @@
                 <ToggleButton x:Name="UnderlineButton" Width="28" ToolBar.OverflowMode="Never" Height="30" ToolTip="下線 (Ctrl+U)">
                     <TextBlock Text="U" FontFamily="Times New Roman" FontSize="18" TextDecorations="Underline"/>
                 </ToggleButton>
-                <Separator/>
+                <Separator ToolBar.OverflowMode="Never"/>
                 <Button x:Name="ColorButton" MinWidth="0" Width="30" ToolBar.OverflowMode="Never" ToolTip="フォントの色">
                     <StackPanel>
                         <TextBlock Text="A" FontFamily="Times New Roman" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
