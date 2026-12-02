@@ -76,6 +76,8 @@
         </ToolBarTray>
 
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="8">
+            <Button x:Name="UndoTextButton" Content="元に戻す" MinWidth="75"/>
+            <Button x:Name="RedoTextButton" Content="やり直し" MinWidth="75"/>
             <Button x:Name="OkButton" Content="OK" IsDefault="True"/>
             <Button Content="キャンセル" IsCancel="True"/>
         </StackPanel>
