@@ -11,6 +11,15 @@ namespace Pmemo.App;
 
 public partial class TextEditorWindow : Window
 {
+    public sealed record TextEditStep(string BeforeXaml, string BeforeText, string AfterXaml, string AfterText);
+
+    private readonly List<TextEditStep> _editSteps = [];
+    private string _lastXaml = "";
+    private string _lastText = "";
+    public IReadOnlyList<TextEditStep> EditSteps
+    {
+        get { CaptureEditStep(); return _editSteps; }
+    }
     private sealed record FontItem(string Name, FontFamily Family);
 
     private static readonly double[] Sizes =
@@ -43,6 +52,8 @@ public partial class TextEditorWindow : Window
         FontPicker.ItemsSource = _fonts;
         SizePicker.ItemsSource = Sizes.Select(s => s.ToString("0.##")).ToList();
         Editor.Document = document;
+        _lastXaml = RichTextXaml;
+        _lastText = PlainText;
 
         HookCombo(FontPicker, ApplyFont);
         FontDropButton.Click += (_, _) => FontPicker.IsDropDownOpen = true;
@@ -81,12 +92,13 @@ public partial class TextEditorWindow : Window
                     new TextRange(selectionStart, selectionEnd)
                         .ApplyPropertyValue(TextElement.ForegroundProperty, brush ?? Brushes.Black);
                 }
+                CaptureEditStep();
                 SyncToolbar();
             });
         };
         // カーソル位置の書式をツールバーに反映する
         Editor.SelectionChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
-        Editor.TextChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
+        Editor.TextChanged += (_, _) => { CaptureEditStep(); SyncToolbar(); UpdateCaretOffset(); };
         OkButton.Click += (_, _) => DialogResult = true;
         Loaded += (_, _) =>
         {
@@ -100,6 +112,16 @@ public partial class TextEditorWindow : Window
             SyncToolbar();
             UpdateCaretOffset();
         };
+    }
+
+    private void CaptureEditStep()
+    {
+        var currentXaml = RichTextXaml;
+        var currentText = PlainText;
+        if (currentXaml == _lastXaml && currentText == _lastText) return;
+        _editSteps.Add(new TextEditStep(_lastXaml, _lastText, currentXaml, currentText));
+        _lastXaml = currentXaml;
+        _lastText = currentText;
     }
 
     private void UpdateCaretOffset()
@@ -136,6 +158,7 @@ public partial class TextEditorWindow : Window
     {
         Editor.Focus();
         Editor.Selection.ApplyPropertyValue(property, value);
+        CaptureEditStep();
         SyncToolbar();
     }
 
@@ -143,6 +166,7 @@ public partial class TextEditorWindow : Window
     {
         Editor.Focus();
         command.Execute(null, Editor);
+        CaptureEditStep();
         SyncToolbar();
     }
 
