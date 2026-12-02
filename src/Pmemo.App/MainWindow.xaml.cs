@@ -169,6 +169,7 @@ public partial class MainWindow : Window
             Tag = block.Id
         };
         var grid = new Grid();
+        double? imageAspectRatio = null;
         if (block.Kind == "Image" && block.ImageBase64 is not null)
         {
             try
@@ -208,7 +209,6 @@ public partial class MainWindow : Window
         border.MouseMove += Block_MouseMove;
         border.MouseLeftButtonUp += Block_MouseLeftButtonUp;
 
-        double? imageAspectRatio = null;
         var resize = new Thumb
         {
             Width = 10, Height = 10, Cursor = Cursors.SizeNWSE,
