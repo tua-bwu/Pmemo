@@ -447,8 +447,9 @@ public partial class MainWindow : Window
             _textHistories[block.Id] = textHistory = new UndoManager();
         var editor = new TextEditorWindow(CreateFlowDocument(block), textHistory,
             _caretOffsets.GetValueOrDefault(block.Id, int.MaxValue)) { Owner = this };
-        editor.ShowDialog();
+        var accepted = editor.ShowDialog() == true;
         _caretOffsets[block.Id] = editor.CaretOffset;
+        if (!accepted) return;
         block.RichTextXaml = editor.RichTextXaml;
         block.Text = editor.PlainText;
         RenderBlocks();
