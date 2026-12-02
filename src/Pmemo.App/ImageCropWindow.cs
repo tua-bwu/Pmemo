@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace Pmemo.App;
 
@@ -132,11 +133,23 @@ public sealed class ImageCropWindow : Window
         _canvas.PreviewMouseMove += CanvasMove;
         _canvas.PreviewMouseLeftButtonUp += CanvasUp;
         PreviewMouseWheel += Wheel;
-        Loaded += (_, _) =>
+        // Loaded直後はスクロールバーの表示状態によってViewportサイズが
+        // まだ確定していない場合がある。サイズ確定後に枠の中心へ合わせる。
+        Loaded += (_, _) => QueueFrameAlignment();
+        _scroll.SizeChanged += (_, _) => QueueFrameAlignment();
+    }
+
+    private void QueueFrameAlignment()
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
-            _scroll.ScrollToHorizontalOffset(Math.Max(0, _frameLeft + _frameWidth / 2 - _scroll.ViewportWidth / 2));
-            _scroll.ScrollToVerticalOffset(Math.Max(0, _frameTop + _frameHeight / 2 - _scroll.ViewportHeight / 2));
-        };
+            if (!_scroll.IsLoaded) return;
+            _scroll.UpdateLayout();
+            var horizontal = Math.Max(0, _frameLeft + _frameWidth / 2 - _scroll.ViewportWidth / 2);
+            var vertical = Math.Max(0, _frameTop + _frameHeight / 2 - _scroll.ViewportHeight / 2);
+            _scroll.ScrollToHorizontalOffset(horizontal);
+            _scroll.ScrollToVerticalOffset(vertical);
+        }));
     }
 
     private Int32Rect TopLeftCrop()
