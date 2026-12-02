@@ -89,20 +89,43 @@ public sealed class ImageCropWindow : Window
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.NearestNeighbor);
         Canvas.SetLeft(_image, _imageLeft); Canvas.SetTop(_image, _imageTop);
         _canvas.Children.Add(_image);
-        AddShade(0, 0, _canvasWidth, _frameTop);
-        AddShade(0, _frameTop + _frameHeight, _canvasWidth, _canvasHeight - _frameTop - _frameHeight);
-        AddShade(0, _frameTop, _frameLeft, _frameHeight);
-        AddShade(_frameLeft + _frameWidth, _frameTop, _canvasWidth - _frameLeft - _frameWidth, _frameHeight);
+        // 画像だけをスクロール領域に置き、白枠と周囲の暗幕は表示領域側に重ねる。
+        // これにより画像のドラッグ・拡大縮小・スクロール中も白枠は画面上の中央に固定される。
+        _scroll.Content = _canvas;
+
+        var editorArea = new Grid();
+        editorArea.Children.Add(_scroll);
+
+        var overlay = new Grid { IsHitTestVisible = false };
+        overlay.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        overlay.RowDefinitions.Add(new RowDefinition { Height = new GridLength(_frameHeight) });
+        overlay.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        overlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        overlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(_frameWidth) });
+        overlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        void AddOverlayShade(int row, int column)
+        {
+            var shade = new Border { Background = new SolidColorBrush(Color.FromArgb(155, 0, 0, 0)) };
+            Grid.SetRow(shade, row);
+            Grid.SetColumn(shade, column);
+            overlay.Children.Add(shade);
+        }
+        AddOverlayShade(0, 0); AddOverlayShade(0, 1); AddOverlayShade(0, 2);
+        AddOverlayShade(1, 0); AddOverlayShade(1, 2);
+        AddOverlayShade(2, 0); AddOverlayShade(2, 1); AddOverlayShade(2, 2);
 
         var frame = new Border
         {
-            Width = _frameWidth, Height = _frameHeight, BorderBrush = Brushes.White,
-            BorderThickness = new Thickness(2), Background = Brushes.Transparent, IsHitTestVisible = false
+            BorderBrush = Brushes.White, BorderThickness = new Thickness(2),
+            Background = Brushes.Transparent, IsHitTestVisible = false
         };
-        Canvas.SetLeft(frame, _frameLeft); Canvas.SetTop(frame, _frameTop);
-        Panel.SetZIndex(frame, 20); _canvas.Children.Add(frame);
-        _scroll.Content = _canvas;
-        root.Children.Add(_scroll);
+        Grid.SetRow(frame, 1);
+        Grid.SetColumn(frame, 1);
+        overlay.Children.Add(frame);
+
+        editorArea.Children.Add(overlay);
+        root.Children.Add(editorArea);
         Content = root;
 
         _canvas.PreviewMouseLeftButtonDown += CanvasDown;
