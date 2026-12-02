@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly UndoManager _history = new();
     private readonly Dictionary<Guid, FrameworkElement> _views = new();
     private readonly Dictionary<Guid, int> _caretOffsets = new();
+    private readonly Dictionary<Guid, UndoManager> _textHistories = new();
     private Guid? _selectedId;
     private bool _loading;
 
@@ -284,18 +285,25 @@ public partial class MainWindow : Window
         if (_dragId is not Guid id || e.LeftButton != MouseButtonState.Pressed) return;
         var point = e.GetPosition(PageCanvas);
         var block = FindBlock(id);
-        var view = _views[id];
         var wantedX = Math.Clamp(_blockStart.X + point.X - _dragStart.X, 0, Math.Max(0, PageCanvas.Width - block.Width));
         var wantedY = Math.Clamp(_blockStart.Y + point.Y - _dragStart.Y, 0, Math.Max(0, PageCanvas.Height - block.Height));
         var dx = wantedX - block.X;
         var dy = wantedY - block.Y;
-        var pushHorizontal = Math.Abs(dx) >= Math.Abs(dy);
-        if (dx == 0 && dy == 0) return;
+        if (Math.Abs(dx) < 0.01 && Math.Abs(dy) < 0.01) return;
 
         var original = _document.Blocks.ToDictionary(b => b.Id, b => new Point(b.X, b.Y));
-        block.X = wantedX;
-        block.Y = wantedY;
-        if (!PushOverlappingBlocks(block, pushHorizontal ? Math.Sign(dx) : 0, pushHorizontal ? 0 : Math.Sign(dy), new HashSet<Guid> { block.Id }))
+        var moved = true;
+        if (Math.Abs(dx) >= 0.01)
+        {
+            block.X += dx;
+            moved = PushOverlappingBlocks(block, dx, horizontal: true, new HashSet<Guid> { block.Id });
+        }
+        if (moved && Math.Abs(dy) >= 0.01)
+        {
+            block.Y += dy;
+            moved = PushOverlappingBlocks(block, dy, horizontal: false, new HashSet<Guid> { block.Id });
+        }
+        if (!moved)
         {
             foreach (var item in _document.Blocks)
             {
@@ -304,45 +312,53 @@ public partial class MainWindow : Window
                 item.Y = position.Y;
             }
         }
+
         foreach (var item in _document.Blocks)
-        {
             if (_views.TryGetValue(item.Id, out var itemView))
             {
                 Canvas.SetLeft(itemView, item.X);
                 Canvas.SetTop(itemView, item.Y);
             }
-        }
     }
 
-    private bool PushOverlappingBlocks(BlockModel moving, int directionX, int directionY, HashSet<Guid> visited)
+    // 1軸ずつ処理し、押し出し対象を同じ軸・同じ方向に限定する。
+    // 斜めドラッグでも横移動と縦移動を分離するため、別方向への飛びを防ぐ。
+    private bool PushOverlappingBlocks(BlockModel moving, double delta, bool horizontal, HashSet<Guid> visited)
     {
-        if (directionX == 0 && directionY == 0) return false;
-        foreach (var other in _document.Blocks.Where(b => b.Id != moving.Id).ToList())
-        {
-            var overlaps = moving.X < other.X + other.Width - 0.01 &&
-                           moving.X + moving.Width > other.X + 0.01 &&
-                           moving.Y < other.Y + other.Height - 0.01 &&
-                           moving.Y + moving.Height > other.Y + 0.01;
-            if (!overlaps) continue;
-            if (!visited.Add(other.Id)) return false;
+        if (Math.Abs(delta) < 0.01) return true;
+        var direction = Math.Sign(delta);
+        var blockers = _document.Blocks
+            .Where(other => other.Id != moving.Id && RectanglesOverlap(moving, other))
+            .OrderBy(other => horizontal
+                ? direction > 0 ? other.X : -other.X
+                : direction > 0 ? other.Y : -other.Y)
+            .ToList();
 
-            var pushX = directionX > 0 ? moving.X + moving.Width - other.X
-                : directionX < 0 ? moving.X - (other.X + other.Width) : 0;
-            var pushY = directionY > 0 ? moving.Y + moving.Height - other.Y
-                : directionY < 0 ? moving.Y - (other.Y + other.Height) : 0;
-            other.X += pushX;
-            other.Y += pushY;
+        foreach (var other in blockers)
+        {
+            if (!visited.Add(other.Id)) return false;
+            var push = horizontal
+                ? direction > 0 ? moving.X + moving.Width - other.X : moving.X - (other.X + other.Width)
+                : direction > 0 ? moving.Y + moving.Height - other.Y : moving.Y - (other.Y + other.Height);
+            if (horizontal) other.X += push;
+            else other.Y += push;
 
             if (other.X < 0 || other.Y < 0 ||
                 other.X + other.Width > PageCanvas.Width ||
                 other.Y + other.Height > PageCanvas.Height)
                 return false;
 
-            if (!PushOverlappingBlocks(other, directionX, directionY, visited))
+            if (!PushOverlappingBlocks(other, push, horizontal, visited))
                 return false;
         }
         return true;
     }
+
+    private static bool RectanglesOverlap(BlockModel a, BlockModel b) =>
+        a.X < b.X + b.Width - 0.01 &&
+        a.X + a.Width > b.X + 0.01 &&
+        a.Y < b.Y + b.Height - 0.01 &&
+        a.Y + a.Height > b.Y + 0.01;
 
     private void Block_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
@@ -427,41 +443,14 @@ public partial class MainWindow : Window
 
     private void EditText(BlockModel block)
     {
-        var beforeXaml = block.RichTextXaml;
-        var beforeText = block.Text;
-        var editor = new TextEditorWindow(CreateFlowDocument(block), _caretOffsets.GetValueOrDefault(block.Id, int.MaxValue)) { Owner = this };
-        var accepted = editor.ShowDialog() == true;
+        if (!_textHistories.TryGetValue(block.Id, out var textHistory))
+            _textHistories[block.Id] = textHistory = new UndoManager();
+        var editor = new TextEditorWindow(CreateFlowDocument(block), textHistory,
+            _caretOffsets.GetValueOrDefault(block.Id, int.MaxValue)) { Owner = this };
+        editor.ShowDialog();
         _caretOffsets[block.Id] = editor.CaretOffset;
-        if (!accepted) return;
-
-        var afterXaml = editor.RichTextXaml;
-        var afterText = editor.PlainText;
-        var steps = editor.EditSteps;
-        if (steps.Count > 0)
-        {
-            foreach (var step in steps)
-            {
-                var beforeStepXaml = step.BeforeXaml;
-                var beforeStepText = step.BeforeText;
-                var afterStepXaml = step.AfterXaml;
-                var afterStepText = step.AfterText;
-                _history.Record(new DelegateCommand("テキストを編集",
-                    () => SetBlockText(block, beforeStepXaml, beforeStepText),
-                    () => SetBlockText(block, afterStepXaml, afterStepText),
-                    (beforeStepXaml.Length + afterStepXaml.Length) * sizeof(char)));
-            }
-            block.RichTextXaml = afterXaml;
-            block.Text = afterText;
-        }
-        else if (beforeXaml != afterXaml || beforeText != afterText)
-        {
-            block.RichTextXaml = afterXaml;
-            block.Text = afterText;
-            _history.Record(new DelegateCommand("テキストを編集",
-                () => SetBlockText(block, beforeXaml, beforeText),
-                () => SetBlockText(block, afterXaml, afterText),
-                (beforeXaml.Length + afterXaml.Length) * sizeof(char)));
-        }
+        block.RichTextXaml = editor.RichTextXaml;
+        block.Text = editor.PlainText;
         RenderBlocks();
     }
 
@@ -573,6 +562,8 @@ public partial class MainWindow : Window
         if (restored is null) return;
         _document.Orientation = restored.Orientation;
         _document.Blocks = restored.Blocks;
+        _textHistories.Clear();
+        _caretOffsets.Clear();
         _selectedId = null;
         SetPageSize();
         ArrangeBlocksWithoutOverlap();
