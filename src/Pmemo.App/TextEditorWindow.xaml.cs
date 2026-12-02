@@ -16,7 +16,6 @@ public partial class TextEditorWindow : Window
     private readonly UndoManager _history;
     private bool _restoring;
     private readonly int _initialHistoryCount;
-    private readonly string _initialXaml;
     private string _lastXaml = "";
     private string _lastText = "";
     private sealed record FontItem(string Name, FontFamily Family);
@@ -55,7 +54,6 @@ public partial class TextEditorWindow : Window
         Editor.Document = document;
         _lastXaml = RichTextXaml;
         _lastText = PlainText;
-        _initialXaml = _lastXaml;
 
         HookCombo(FontPicker, ApplyFont);
         FontDropButton.Click += (_, _) => FontPicker.IsDropDownOpen = true;
