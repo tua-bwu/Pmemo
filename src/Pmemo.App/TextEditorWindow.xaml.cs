@@ -36,7 +36,7 @@ public partial class TextEditorWindow : Window
 
     public int CaretOffset { get; private set; }
 
-    public TextEditorWindow(FlowDocument document, UndoManager history, int caretOffset = int.MaxValue)
+    internal TextEditorWindow(FlowDocument document, UndoManager history, int caretOffset = int.MaxValue)
     {
         InitializeComponent();
         _history = history;
