@@ -23,7 +23,6 @@ public partial class MainWindow : Window
     private readonly Dictionary<Guid, int> _caretOffsets = new();
     private readonly Dictionary<Guid, UndoManager> _textHistories = new();
     private Guid? _selectedId;
-    private bool _loading;
 
     public MainWindow()
     {
@@ -35,8 +34,11 @@ public partial class MainWindow : Window
 
     private void SetPageSize()
     {
-        var width = _document.Orientation == "Portrait" ? A4Width : A4Height;
-        var height = _document.Orientation == "Portrait" ? A4Height : A4Width;
+        var portrait = _document.Orientation == "Portrait";
+        var width = portrait ? A4Width : A4Height;
+        var height = portrait ? A4Height : A4Width;
+        PortraitButton.IsChecked = portrait;
+        LandscapeButton.IsChecked = !portrait;
         Paper.Width = width;
         Paper.Height = height;
         PageCanvas.Width = width;
@@ -59,8 +61,7 @@ public partial class MainWindow : Window
                 Kind = "Image", Width = bitmap.PixelWidth * scale, Height = bitmap.PixelHeight * scale,
                 ImageBase64 = Convert.ToBase64String(bytes), Text = ""
             };
-            var position = FindNearestFreePosition(block, 30, 30);
-            block.X = position.X; block.Y = position.Y;
+            if (!TryPlace(block, 30, 30)) return;
             _document.Blocks.Add(block);
             _history.Record(new DelegateCommand("写真を追加", () => _document.Blocks.Remove(block), () => _document.Blocks.Add(block),
                 (block.ImageBase64?.Length ?? 0) * sizeof(char)));
@@ -73,14 +74,7 @@ public partial class MainWindow : Window
     private void AddText_Click(object sender, RoutedEventArgs e)
     {
         var block = new BlockModel { Width = 260, Height = 110, Text = "", FontSize = 10.5 * 96.0 / 72.0 };
-        Point position;
-        try { position = FindNearestFreePosition(block, 40, 40); }
-        catch (InvalidOperationException)
-        {
-            MessageBox.Show("紙面に配置できる空き領域がありません。", "配置できません", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        block.X = position.X; block.Y = position.Y;
+        if (!TryPlace(block, 40, 40)) return;
         _document.Blocks.Add(block);
         _history.Record(new DelegateCommand("テキストを追加", () => _document.Blocks.Remove(block), () => _document.Blocks.Add(block)));
         RenderBlocks();
@@ -88,9 +82,25 @@ public partial class MainWindow : Window
         EditText(block);
     }
 
+    // 重ならない位置を探して配置する。空きがなければ案内を出して false を返す。
+    private bool TryPlace(BlockModel block, double wantedX, double wantedY)
+    {
+        try
+        {
+            var position = FindNearestFreePosition(block, wantedX, wantedY);
+            block.X = position.X;
+            block.Y = position.Y;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            MessageBox.Show("紙面に配置できる空き領域がありません。", "配置できません", MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+    }
+
     private void RenderBlocks()
     {
-        _loading = true;
         PageCanvas.Children.Clear();
         _views.Clear();
         foreach (var block in _document.Blocks)
@@ -101,7 +111,7 @@ public partial class MainWindow : Window
             Canvas.SetLeft(view, block.X);
             Canvas.SetTop(view, block.Y);
         }
-        _loading = false;
+        InfoText.Text = $"{(_document.Orientation == "Portrait" ? "A4 縦" : "A4 横")}　{_document.Blocks.Count}個のオブジェクト";
         if (_selectedId is Guid id) Select(id);
     }
 
@@ -155,8 +165,6 @@ public partial class MainWindow : Window
         var border = new Border
         {
             Width = block.Width, Height = block.Height,
-            BorderBrush = block.Id == _selectedId ? Brushes.DodgerBlue : new SolidColorBrush(Color.FromRgb(145, 155, 168)),
-            BorderThickness = block.Id == _selectedId ? new Thickness(2) : new Thickness(1),
             Background = block.Kind == "Image" ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(255, 255, 250)),
             Tag = block.Id
         };
@@ -167,21 +175,17 @@ public partial class MainWindow : Window
             {
                 var bitmap = LoadImage(block);
                 BitmapSource displaySource = bitmap;
-                var hasCrop = block.CropX.HasValue && block.CropY.HasValue &&
-                              block.CropWidth.HasValue && block.CropHeight.HasValue &&
-                              block.CropWidth.Value > 0 && block.CropHeight.Value > 0;
-                if (hasCrop)
+                var stretch = Stretch.UniformToFill;
+                if (GetCrop(block) is { } crop &&
+                    crop.X >= 0 && crop.Y >= 0 &&
+                    crop.X + crop.Width <= bitmap.PixelWidth && crop.Y + crop.Height <= bitmap.PixelHeight)
                 {
-                    var crop = new Int32Rect(block.CropX!.Value, block.CropY!.Value,
-                        block.CropWidth!.Value, block.CropHeight!.Value);
-                    if (crop.X >= 0 && crop.Y >= 0 && crop.X + crop.Width <= bitmap.PixelWidth && crop.Y + crop.Height <= bitmap.PixelHeight)
-                    {
-                        var cropped = new CroppedBitmap(bitmap, crop);
-                        cropped.Freeze();
-                        displaySource = cropped;
-                    }
+                    var cropped = new CroppedBitmap(bitmap, crop);
+                    cropped.Freeze();
+                    displaySource = cropped;
+                    stretch = Stretch.Fill;
                 }
-                grid.Children.Add(new Image { Stretch = hasCrop ? Stretch.Fill : Stretch.UniformToFill, Source = displaySource });
+                grid.Children.Add(new Image { Stretch = stretch, Source = displaySource });
             }
             catch { grid.Children.Add(new TextBlock { Text = "画像を表示できません", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }); }
         }
@@ -206,10 +210,10 @@ public partial class MainWindow : Window
 
         var resize = new Thumb
         {
-            Width = 14, Height = 14, Cursor = Cursors.SizeNWSE,
-            Background = Brushes.DodgerBlue, HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -2, -2),
-            ToolTip = "ドラッグしてサイズ変更"
+            Width = 10, Height = 10, Cursor = Cursors.SizeNWSE,
+            Background = Brushes.White, BorderBrush = AccentBrush, BorderThickness = new Thickness(2),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, -6, -6), ToolTip = "ドラッグしてサイズ変更"
         };
         resize.DragStarted += (_, _) => _resizeStart = (block.Width, block.Height);
         resize.DragDelta += (_, args) =>
@@ -242,8 +246,35 @@ public partial class MainWindow : Window
             }
         };
         grid.Children.Add(resize);
+        ApplySelection(border, block.Id == _selectedId);
         return border;
     }
+
+    private static readonly Brush AccentBrush = CreateFrozenBrush(0x25, 0x63, 0xC9);
+    private static readonly Brush OutlineBrush = CreateFrozenBrush(145, 155, 168);
+
+    private static Brush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    // 選択中のオブジェクトだけ、青い枠とサイズ変更のつまみを表示する。
+    private static void ApplySelection(Border border, bool selected)
+    {
+        border.BorderBrush = selected ? AccentBrush : OutlineBrush;
+        border.BorderThickness = new Thickness(selected ? 2 : 1);
+        if (border.Child is Grid grid && grid.Children.OfType<Thumb>().FirstOrDefault() is { } handle)
+            handle.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // 保存されたトリミング範囲。未設定または不正なら null。
+    private static Int32Rect? GetCrop(BlockModel block) =>
+        block.CropX is int x && block.CropY is int y &&
+        block.CropWidth is int width and > 0 && block.CropHeight is int height and > 0
+            ? new Int32Rect(x, y, width, height)
+            : null;
 
     private Point _dragStart;
     private Point _blockStart;
@@ -381,10 +412,7 @@ public partial class MainWindow : Window
         _selectedId = id;
         foreach (var block in _document.Blocks)
             if (_views.TryGetValue(block.Id, out var view) && view is Border border)
-            {
-                border.BorderBrush = block.Id == id ? Brushes.DodgerBlue : new SolidColorBrush(Color.FromRgb(145, 155, 168));
-                border.BorderThickness = block.Id == id ? new Thickness(2) : new Thickness(1);
-            }
+                ApplySelection(border, block.Id == id);
         var selected = _document.Blocks.FirstOrDefault(b => b.Id == id);
         StatusText.Text = selected is null ? "" : selected.Kind == "Image" ? "画像オブジェクトを選択中" : "テキストオブジェクトを選択中（ダブルクリックで編集）";
     }
@@ -414,13 +442,7 @@ public partial class MainWindow : Window
         try
         {
             var bitmap = LoadImage(block);
-            Int32Rect? initialCrop = null;
-            if (block.CropX.HasValue && block.CropY.HasValue &&
-                block.CropWidth.HasValue && block.CropHeight.HasValue &&
-                block.CropWidth.Value > 0 && block.CropHeight.Value > 0)
-                initialCrop = new Int32Rect(block.CropX.Value, block.CropY.Value, block.CropWidth.Value, block.CropHeight.Value);
-
-            var editor = new ImageCropWindow(bitmap, block.Width, block.Height, initialCrop) { Owner = this };
+            var editor = new ImageCropWindow(bitmap, block.Width, block.Height, GetCrop(block)) { Owner = this };
             if (editor.ShowDialog() != true || editor.SelectedCrop is not Int32Rect crop) return;
 
             var before = (block.CropX, block.CropY, block.CropWidth, block.CropHeight);
@@ -436,7 +458,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"画像トリミング編集を開けませんでした。\\n{ex.Message}",
+            MessageBox.Show($"画像トリミング編集を開けませんでした。\n{ex.Message}",
                 "画像編集エラー", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -455,14 +477,12 @@ public partial class MainWindow : Window
         RenderBlocks();
     }
 
-    private void Undo_Click(object sender, RoutedEventArgs e)
-    {
-        if (_history.Undo()) RenderBlocks();
-    }
+    private void Undo_Click(object sender, RoutedEventArgs e) => StepHistory(undo: true);
+    private void Redo_Click(object sender, RoutedEventArgs e) => StepHistory(undo: false);
 
-    private void Redo_Click(object sender, RoutedEventArgs e)
+    private void StepHistory(bool undo)
     {
-        if (_history.Redo()) RenderBlocks();
+        if (undo ? _history.Undo() : _history.Redo()) RenderBlocks();
     }
 
     private void ArrangeBlocksWithoutOverlap()
@@ -546,12 +566,6 @@ public partial class MainWindow : Window
         RenderBlocks();
     }
 
-    private void SetBlockText(BlockModel block, string xaml, string text)
-    {
-        block.RichTextXaml = xaml; block.Text = text;
-        RenderBlocks();
-    }
-
     private static void SetCrop(BlockModel block, (int? X, int? Y, int? Width, int? Height) crop)
     {
         block.CropX = crop.X; block.CropY = crop.Y; block.CropWidth = crop.Width; block.CropHeight = crop.Height;
@@ -620,9 +634,9 @@ public partial class MainWindow : Window
             base.OnPreviewKeyDown(e);
             return;
         }
-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z) { Undo_Click(this, new RoutedEventArgs()); e.Handled = true; }
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y) { Redo_Click(this, new RoutedEventArgs()); e.Handled = true; }
-        else if (e.Key == Key.Delete && _selectedId is Guid id && !IsTextEditing())
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z) { StepHistory(undo: true); e.Handled = true; }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y) { StepHistory(undo: false); e.Handled = true; }
+        else if (e.Key == Key.Delete && _selectedId is Guid id)
         {
             var block = FindBlock(id);
             var index = _document.Blocks.IndexOf(block);

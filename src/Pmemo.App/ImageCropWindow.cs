@@ -44,6 +44,8 @@ public sealed class ImageCropWindow : Window
         _imageTop = _frameTop + _frameHeight / 2 - (crop.Y + crop.Height / 2.0) * _scale;
 
         Title = "画像トリミング編集";
+        FontFamily = new FontFamily("Yu Gothic UI");
+        FontSize = 15;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.CanResize;
         MinWidth = 520; MinHeight = 360;
@@ -55,11 +57,11 @@ public sealed class ImageCropWindow : Window
         var footer = new DockPanel { LastChildFill = true, Margin = new Thickness(12), Height = 44 };
         DockPanel.SetDock(footer, Dock.Bottom);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = new Button { Content = "キャンセル", MinWidth = 92, Height = 30, Margin = new Thickness(6, 0, 0, 0) };
+        var cancel = new Button { Content = "キャンセル", MinWidth = 92, Margin = new Thickness(6, 0, 0, 0) };
         cancel.Click += (_, _) => DialogResult = false;
-        var ok = new Button { Content = "OK", MinWidth = 76, Height = 30, IsDefault = true, Margin = new Thickness(6, 0, 0, 0) };
+        var ok = new Button { Content = "OK", MinWidth = 92, IsDefault = true, Margin = new Thickness(6, 0, 0, 0), Style = (Style)Application.Current.FindResource("PrimaryButton") };
         ok.Click += (_, _) => { SelectedCrop = GetCrop(); DialogResult = SelectedCrop.HasValue; };
-        var reset = new Button { Content = "位置をリセット", MinWidth = 112, Height = 30, Margin = new Thickness(6, 0, 0, 0) };
+        var reset = new Button { Content = "位置をリセット", MinWidth = 112, Margin = new Thickness(6, 0, 0, 0) };
         reset.Click += (_, _) => ResetImagePosition();
         buttons.Children.Add(reset); buttons.Children.Add(cancel); buttons.Children.Add(ok);
         DockPanel.SetDock(buttons, Dock.Right);

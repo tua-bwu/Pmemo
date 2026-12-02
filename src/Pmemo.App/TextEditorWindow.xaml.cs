@@ -12,20 +12,12 @@ namespace Pmemo.App;
 
 public partial class TextEditorWindow : Window
 {
-    public sealed record TextEditStep(string BeforeXaml, string BeforeText, string AfterXaml, string AfterText);
-
-    private readonly UndoManager _history;
-    private readonly BlockModel _block;
-    private bool _restoring;
-    private readonly int _initialHistoryCount;
-    private string _lastXaml = "";
-    private string _lastText = "";
     private sealed record FontItem(string Name, FontFamily Family);
 
     private static readonly double[] Sizes =
         [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
 
-    private static readonly (string Name, Brush? Brush)[] TextColors =
+    private static readonly (string Name, Brush Brush)[] TextColors =
     [
         ("自動", Brushes.Black), ("濃い灰", Brushes.DimGray), ("赤", Brushes.Red),
         ("青", Brushes.Blue), ("緑", Brushes.Green), ("紫", Brushes.Purple),
@@ -33,8 +25,14 @@ public partial class TextEditorWindow : Window
     ];
 
     private readonly List<FontItem> _fonts;
-    private Brush? _textColor = Brushes.Black;
+    private readonly UndoManager _history;
+    private readonly BlockModel _block;
+    private readonly int _initialHistoryCount;
     private readonly int _initialCaretOffset;
+    private Brush _textColor = Brushes.Black;
+    private bool _restoring;
+    private string _lastXaml;
+    private string _lastText;
 
     public int CaretOffset { get; private set; }
 
@@ -59,8 +57,6 @@ public partial class TextEditorWindow : Window
         _lastText = PlainText;
 
         HookCombo(FontPicker, ApplyFont);
-        FontDropButton.Click += (_, _) => FontPicker.IsDropDownOpen = true;
-        SizeDropButton.Click += (_, _) => SizePicker.IsDropDownOpen = true;
         HookCombo(SizePicker, ApplyTypedSize);
         GrowButton.Click += (_, _) => StepSize(true);
         ShrinkButton.Click += (_, _) => StepSize(false);
@@ -68,7 +64,6 @@ public partial class TextEditorWindow : Window
         BoldButton.Click += (_, _) => Execute(EditingCommands.ToggleBold);
         ItalicButton.Click += (_, _) => Execute(EditingCommands.ToggleItalic);
         UnderlineButton.Click += (_, _) => Execute(EditingCommands.ToggleUnderline);
-
 
         ColorButton.Click += (_, _) => Apply(TextElement.ForegroundProperty, _textColor);
         ColorMenuButton.Click += (_, _) =>
@@ -80,7 +75,7 @@ public partial class TextEditorWindow : Window
             ShowColorMenu(ColorMenuButton, TextColors, brush =>
             {
                 _textColor = brush;
-                ColorBar.Fill = brush ?? Brushes.Black;
+                ColorBar.Fill = brush;
 
                 Editor.Focus();
                 Editor.Selection.Select(selectionStart, selectionEnd);
@@ -88,12 +83,12 @@ public partial class TextEditorWindow : Window
                 {
                     // 選択範囲がない場合は、以後入力する文字の色を変更する
                     Editor.CaretPosition = caret;
-                    Editor.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, brush ?? Brushes.Black);
+                    Editor.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, brush);
                 }
                 else
                 {
                     new TextRange(selectionStart, selectionEnd)
-                        .ApplyPropertyValue(TextElement.ForegroundProperty, brush ?? Brushes.Black);
+                        .ApplyPropertyValue(TextElement.ForegroundProperty, brush);
                 }
                 CaptureEditStep();
                 SyncToolbar();
@@ -102,21 +97,16 @@ public partial class TextEditorWindow : Window
         // カーソル位置の書式をツールバーに反映する
         Editor.PreviewKeyDown += (_, e) =>
         {
-            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z)
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Z or Key.Y)
             {
-                if (_history.Undo()) SyncAfterHistory();
-                e.Handled = true;
-            }
-            else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y)
-            {
-                if (_history.Redo()) SyncAfterHistory();
+                StepHistory(undo: e.Key == Key.Z);
                 e.Handled = true;
             }
         };
         Editor.SelectionChanged += (_, _) => { SyncToolbar(); UpdateCaretOffset(); };
         Editor.TextChanged += (_, _) => { CaptureEditStep(); SyncToolbar(); UpdateCaretOffset(); };
-        UndoTextButton.Click += (_, _) => { if (_history.Undo()) SyncAfterHistory(); };
-        RedoTextButton.Click += (_, _) => { if (_history.Redo()) SyncAfterHistory(); };
+        UndoTextButton.Click += (_, _) => StepHistory(undo: true);
+        RedoTextButton.Click += (_, _) => StepHistory(undo: false);
         OkButton.Click += (_, _) => DialogResult = true;
         Loaded += (_, _) =>
         {
@@ -126,7 +116,6 @@ public partial class TextEditorWindow : Window
                     ?? Editor.Document.ContentEnd;
             Editor.CaretPosition = position;
             Editor.Focus();
-            Editor.ScrollToVerticalOffset(Editor.VerticalOffset);
             SyncToolbar();
             UpdateCaretOffset();
         };
@@ -152,6 +141,11 @@ public partial class TextEditorWindow : Window
         _lastText = currentText;
     }
 
+    private void StepHistory(bool undo)
+    {
+        if (undo ? _history.Undo() : _history.Redo()) LoadBlockTextIntoEditor();
+    }
+
     private void LoadBlockTextIntoEditor()
     {
         _restoring = true;
@@ -175,8 +169,6 @@ public partial class TextEditorWindow : Window
         }
         base.OnClosed(e);
     }
-
-    private void SyncAfterHistory() => LoadBlockTextIntoEditor();
 
     private void UpdateCaretOffset()
     {
@@ -276,7 +268,7 @@ public partial class TextEditorWindow : Window
             && decorations.Any(d => d.Location == TextDecorationLocation.Underline);
     }
 
-    private static void ShowColorMenu(Button owner, (string Name, Brush? Brush)[] colors, Action<Brush?> pick)
+    private static void ShowColorMenu(Button owner, (string Name, Brush Brush)[] colors, Action<Brush> pick)
     {
         var menu = new ContextMenu
         {
@@ -290,7 +282,7 @@ public partial class TextEditorWindow : Window
                 Header = name,
                 Icon = new Rectangle
                 {
-                    Width = 14, Height = 14, Fill = brush ?? Brushes.Transparent,
+                    Width = 14, Height = 14, Fill = brush,
                     Stroke = Brushes.Gray, StrokeThickness = 1
                 }
             };
