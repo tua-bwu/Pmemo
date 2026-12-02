@@ -220,13 +220,6 @@ public partial class MainWindow : Window
         {
             var wantedWidth = Math.Max(45, block.Width + args.HorizontalChange);
             var wantedHeight = Math.Max(35, block.Height + args.VerticalChange);
-            if (block.Kind == "Image")
-            {
-                var ratio = block.Width / block.Height;
-                var factor = Math.Max(wantedWidth / block.Width, wantedHeight / block.Height);
-                wantedWidth = block.Width * factor;
-                wantedHeight = wantedWidth / ratio;
-            }
             var size = FindLargestFreeSize(block, wantedWidth, wantedHeight);
             block.Width = size.Width;
             block.Height = size.Height;
