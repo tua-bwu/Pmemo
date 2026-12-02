@@ -287,11 +287,61 @@ public partial class MainWindow : Window
         var view = _views[id];
         var wantedX = Math.Clamp(_blockStart.X + point.X - _dragStart.X, 0, Math.Max(0, PageCanvas.Width - block.Width));
         var wantedY = Math.Clamp(_blockStart.Y + point.Y - _dragStart.Y, 0, Math.Max(0, PageCanvas.Height - block.Height));
-        var position = FindNearestFreePosition(block, wantedX, wantedY);
-        block.X = position.X;
-        block.Y = position.Y;
-        Canvas.SetLeft(view, block.X);
-        Canvas.SetTop(view, block.Y);
+        var dx = wantedX - block.X;
+        var dy = wantedY - block.Y;
+        var pushHorizontal = Math.Abs(dx) >= Math.Abs(dy);
+        if (dx == 0 && dy == 0) return;
+
+        var original = _document.Blocks.ToDictionary(b => b.Id, b => new Point(b.X, b.Y));
+        block.X = wantedX;
+        block.Y = wantedY;
+        if (!PushOverlappingBlocks(block, pushHorizontal ? Math.Sign(dx) : 0, pushHorizontal ? 0 : Math.Sign(dy), new HashSet<Guid> { block.Id }))
+        {
+            foreach (var item in _document.Blocks)
+            {
+                var position = original[item.Id];
+                item.X = position.X;
+                item.Y = position.Y;
+            }
+        }
+        foreach (var item in _document.Blocks)
+        {
+            if (_views.TryGetValue(item.Id, out var itemView))
+            {
+                Canvas.SetLeft(itemView, item.X);
+                Canvas.SetTop(itemView, item.Y);
+            }
+        }
+    }
+
+    private bool PushOverlappingBlocks(BlockModel moving, int directionX, int directionY, HashSet<Guid> visited)
+    {
+        if (directionX == 0 && directionY == 0) return false;
+        foreach (var other in _document.Blocks.Where(b => b.Id != moving.Id).ToList())
+        {
+            var overlaps = moving.X < other.X + other.Width - 0.01 &&
+                           moving.X + moving.Width > other.X + 0.01 &&
+                           moving.Y < other.Y + other.Height - 0.01 &&
+                           moving.Y + moving.Height > other.Y + 0.01;
+            if (!overlaps) continue;
+            if (!visited.Add(other.Id)) return false;
+
+            var pushX = directionX > 0 ? moving.X + moving.Width - other.X
+                : directionX < 0 ? moving.X - (other.X + other.Width) : 0;
+            var pushY = directionY > 0 ? moving.Y + moving.Height - other.Y
+                : directionY < 0 ? moving.Y - (other.Y + other.Height) : 0;
+            other.X += pushX;
+            other.Y += pushY;
+
+            if (other.X < 0 || other.Y < 0 ||
+                other.X + other.Width > PageCanvas.Width ||
+                other.Y + other.Height > PageCanvas.Height)
+                return false;
+
+            if (!PushOverlappingBlocks(other, directionX, directionY, visited))
+                return false;
+        }
+        return true;
     }
 
     private void Block_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -386,14 +436,31 @@ public partial class MainWindow : Window
 
         var afterXaml = editor.RichTextXaml;
         var afterText = editor.PlainText;
-        if (beforeXaml != afterXaml || beforeText != afterText)
+        var steps = editor.EditSteps;
+        if (steps.Count > 0)
+        {
+            foreach (var step in steps)
+            {
+                var beforeStepXaml = step.BeforeXaml;
+                var beforeStepText = step.BeforeText;
+                var afterStepXaml = step.AfterXaml;
+                var afterStepText = step.AfterText;
+                _history.Record(new DelegateCommand("テキストを編集",
+                    () => SetBlockText(block, beforeStepXaml, beforeStepText),
+                    () => SetBlockText(block, afterStepXaml, afterStepText),
+                    (beforeStepXaml.Length + afterStepXaml.Length) * sizeof(char)));
+            }
+            block.RichTextXaml = afterXaml;
+            block.Text = afterText;
+        }
+        else if (beforeXaml != afterXaml || beforeText != afterText)
         {
             block.RichTextXaml = afterXaml;
             block.Text = afterText;
             _history.Record(new DelegateCommand("テキストを編集",
                 () => SetBlockText(block, beforeXaml, beforeText),
                 () => SetBlockText(block, afterXaml, afterText),
-                (beforeXaml.Length + afterXaml.Length) * 2L));
+                (beforeXaml.Length + afterXaml.Length) * sizeof(char)));
         }
         RenderBlocks();
     }
