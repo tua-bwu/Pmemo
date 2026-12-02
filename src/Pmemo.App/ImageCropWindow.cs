@@ -78,9 +78,7 @@ public sealed class ImageCropWindow : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Background = new SolidColorBrush(Color.FromRgb(30, 32, 36)),
-            CanContentScroll = false,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center
+            CanContentScroll = false
         };
         _canvas = new Canvas { Width = _canvasWidth, Height = _canvasHeight, Background = Brushes.Transparent, ClipToBounds = true };
         _image = new Image
