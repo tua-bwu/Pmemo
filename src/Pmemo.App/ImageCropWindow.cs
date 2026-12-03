@@ -1,25 +1,31 @@
-using System;
+// 役割: 写真の表示範囲（トリミング）を、白枠を固定したまま画像の移動と拡大縮小で調整するダイアログ。
+// スクロール領域は使わない。白枠は常に表示領域の中央にあり、画像の位置は「白枠の左上を原点」とした座標で持つ。
+// そのため、ウィンドウの大きさに関係なく、画面上の白枠と計算上の枠は必ず一致する。
+// 枠と画像の位置・拡大率からトリミング範囲を求める計算は、Pmemo.Core の CropMath に集約している。
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
-using System.Windows.Threading;
+using Pmemo.Core.Imaging;
+using Pmemo.Core.Models;
 
 namespace Pmemo.App;
 
 /// <summary>元画像を保持し、固定サイズの枠でトリミング範囲を編集するウィンドウ。</summary>
 public sealed class ImageCropWindow : Window
 {
+    private const double WindowMargin = 80;
+    private const double FooterHeight = 68;
+
     private readonly BitmapSource _source;
     private readonly double _frameWidth, _frameHeight;
-    private readonly Canvas _canvas;
+    private readonly Grid _editorArea;
     private readonly Image _image;
-    private readonly ScrollViewer _scroll;
-    private readonly double _canvasWidth, _canvasHeight, _frameLeft, _frameTop;
-    private double _scale, _imageLeft, _imageTop;
-    private Point _dragPoint;
+    private double _scale;
+    // 画像の左上の位置。白枠の左上を原点とした座標（DIP）。
+    private double _imageLeft, _imageTop;
+    private Point _dragStart;
     private double _dragLeft, _dragTop;
     private bool _dragging;
 
@@ -29,74 +35,71 @@ public sealed class ImageCropWindow : Window
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
         if (source.PixelWidth < 1 || source.PixelHeight < 1) throw new ArgumentException("画像サイズが不正です。", nameof(source));
-        _frameWidth = Math.Max(45, frameWidth);
-        _frameHeight = Math.Max(35, frameHeight);
+        _frameWidth = Math.Max(BlockDefaults.MinWidth, frameWidth);
+        _frameHeight = Math.Max(BlockDefaults.MinHeight, frameHeight);
 
-        var crop = Normalize(initialCrop ?? TopLeftCrop(), source.PixelWidth, source.PixelHeight);
-        _scale = Math.Max(_frameWidth / crop.Width, _frameHeight / crop.Height);
-        var renderedW = source.PixelWidth * _scale;
-        var renderedH = source.PixelHeight * _scale;
-        const double margin = 48;
-        _canvasWidth = Math.Max(_frameWidth, renderedW) + margin * 2;
-        _canvasHeight = Math.Max(_frameHeight, renderedH) + margin * 2;
-        _frameLeft = (_canvasWidth - _frameWidth) / 2;
-        _frameTop = (_canvasHeight - _frameHeight) / 2;
-        _imageLeft = _frameLeft + _frameWidth / 2 - (crop.X + crop.Width / 2.0) * _scale;
-        _imageTop = _frameTop + _frameHeight / 2 - (crop.Y + crop.Height / 2.0) * _scale;
+        // 保存済みのトリミング範囲（なければ左上起点）の中心が、枠の中心に来る状態から始める
+        var crop = CropMath.Normalize(initialCrop?.ToPixelRect() ?? TopLeftCrop(), source.PixelWidth, source.PixelHeight);
+        _scale = CropMath.ScaleFor(crop, _frameWidth, _frameHeight);
+        _imageLeft = _frameWidth / 2 - (crop.X + crop.Width / 2.0) * _scale;
+        _imageTop = _frameHeight / 2 - (crop.Y + crop.Height / 2.0) * _scale;
 
+        _image = new Image { Source = source, Stretch = Stretch.Fill, IsHitTestVisible = false };
+        RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.NearestNeighbor);
+        _editorArea = BuildEditorArea();
+
+        ConfigureWindow();
+        var root = new DockPanel();
+        root.Children.Add(BuildFooter());
+        root.Children.Add(_editorArea);
+        Content = root;
+
+        ApplyScale();
+        UpdateImage();
+        _editorArea.MouseLeftButtonDown += DragStart;
+        _editorArea.MouseMove += DragMove;
+        _editorArea.MouseLeftButtonUp += DragEnd;
+        PreviewMouseWheel += Wheel;
+    }
+
+    // ---- 画面の組み立て ----
+
+    private void ConfigureWindow()
+    {
         Title = "画像トリミング編集";
         FontFamily = new FontFamily("Yu Gothic UI");
         FontSize = 15;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.CanResize;
         MinWidth = 520; MinHeight = 360;
-        Width = Math.Min(1200, Math.Max(520, _canvasWidth + 24));
-        Height = Math.Min(850, Math.Max(360, _canvasHeight + 100));
+        // 白枠が表示領域に収まる大きさで開く（画面の作業領域を超えない）
+        var work = SystemParameters.WorkArea;
+        Width = Math.Min(work.Width, Math.Max(MinWidth, _frameWidth + WindowMargin * 2 + 16));
+        Height = Math.Min(work.Height, Math.Max(MinHeight, _frameHeight + WindowMargin * 2 + FooterHeight + 40));
         Background = new SolidColorBrush(Color.FromRgb(42, 45, 50));
+    }
 
-        var root = new DockPanel();
-        var footer = new DockPanel { LastChildFill = true, Margin = new Thickness(12), Height = 44 };
-        DockPanel.SetDock(footer, Dock.Bottom);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = new Button { Content = "キャンセル", MinWidth = 92, Margin = new Thickness(6, 0, 0, 0) };
-        cancel.Click += (_, _) => DialogResult = false;
-        var ok = new Button { Content = "OK", MinWidth = 92, IsDefault = true, Margin = new Thickness(6, 0, 0, 0), Style = (Style)Application.Current.FindResource("PrimaryButton") };
-        ok.Click += (_, _) => { SelectedCrop = GetCrop(); DialogResult = SelectedCrop.HasValue; };
-        var reset = new Button { Content = "位置をリセット", MinWidth = 112, Margin = new Thickness(6, 0, 0, 0) };
-        reset.Click += (_, _) => ResetImagePosition();
-        buttons.Children.Add(reset); buttons.Children.Add(cancel); buttons.Children.Add(ok);
-        DockPanel.SetDock(buttons, Dock.Right);
-        footer.Children.Add(buttons);
-        footer.Children.Add(new TextBlock
-        {
-            Text = "画像をドラッグして移動、マウスホイールで拡大・縮小します。",
-            Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center
-        });
-        root.Children.Add(footer);
+    // 暗い背景の上に、枠と同じ大きさの領域（画像を置く）を中央に置き、その上に暗幕と白枠を重ねる。
+    private Grid BuildEditorArea()
+    {
+        var area = new Grid { Background = new SolidColorBrush(Color.FromRgb(30, 32, 36)), ClipToBounds = true };
 
-        _scroll = new ScrollViewer
+        // 原点が白枠の左上。画像はこの領域からはみ出して描かれ、表示領域の端で切られる。
+        var frameHost = new Canvas
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Background = new SolidColorBrush(Color.FromRgb(30, 32, 36)),
-            CanContentScroll = false
+            Width = _frameWidth, Height = _frameHeight,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            ClipToBounds = false, IsHitTestVisible = false
         };
-        _canvas = new Canvas { Width = _canvasWidth, Height = _canvasHeight, Background = Brushes.Transparent, ClipToBounds = true };
-        _image = new Image
-        {
-            Source = source, Width = renderedW, Height = renderedH,
-            Stretch = Stretch.Fill, IsHitTestVisible = true
-        };
-        RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.NearestNeighbor);
-        Canvas.SetLeft(_image, _imageLeft); Canvas.SetTop(_image, _imageTop);
-        _canvas.Children.Add(_image);
-        // 画像だけをスクロール領域に置き、白枠と周囲の暗幕は表示領域側に重ねる。
-        // これにより画像のドラッグ・拡大縮小・スクロール中も白枠は画面上の中央に固定される。
-        _scroll.Content = _canvas;
+        frameHost.Children.Add(_image);
+        area.Children.Add(frameHost);
+        area.Children.Add(BuildOverlay());
+        return area;
+    }
 
-        var editorArea = new Grid();
-        editorArea.Children.Add(_scroll);
-
+    // 中央に白枠（トリミング枠）を置き、その外側を暗くする。マウス操作は下に通す。
+    private Grid BuildOverlay()
+    {
         var overlay = new Grid { IsHitTestVisible = false };
         overlay.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         overlay.RowDefinitions.Add(new RowDefinition { Height = new GridLength(_frameHeight) });
@@ -105,167 +108,133 @@ public sealed class ImageCropWindow : Window
         overlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(_frameWidth) });
         overlay.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        void AddOverlayShade(int row, int column)
-        {
-            var shade = new Border { Background = new SolidColorBrush(Color.FromArgb(155, 0, 0, 0)) };
-            Grid.SetRow(shade, row);
-            Grid.SetColumn(shade, column);
-            overlay.Children.Add(shade);
-        }
-        AddOverlayShade(0, 0); AddOverlayShade(0, 1); AddOverlayShade(0, 2);
-        AddOverlayShade(1, 0); AddOverlayShade(1, 2);
-        AddOverlayShade(2, 0); AddOverlayShade(2, 1); AddOverlayShade(2, 2);
+        for (var row = 0; row < 3; row++)
+            for (var column = 0; column < 3; column++)
+            {
+                if (row == 1 && column == 1) continue;
+                var shade = new Border { Background = new SolidColorBrush(Color.FromArgb(155, 0, 0, 0)) };
+                Grid.SetRow(shade, row);
+                Grid.SetColumn(shade, column);
+                overlay.Children.Add(shade);
+            }
 
-        var frame = new Border
-        {
-            BorderBrush = Brushes.White, BorderThickness = new Thickness(2),
-            Background = Brushes.Transparent, IsHitTestVisible = false
-        };
+        var frame = new Border { BorderBrush = Brushes.White, BorderThickness = new Thickness(2) };
         Grid.SetRow(frame, 1);
         Grid.SetColumn(frame, 1);
         overlay.Children.Add(frame);
-
-        editorArea.Children.Add(overlay);
-        root.Children.Add(editorArea);
-        Content = root;
-
-        _canvas.PreviewMouseLeftButtonDown += CanvasDown;
-        _canvas.PreviewMouseMove += CanvasMove;
-        _canvas.PreviewMouseLeftButtonUp += CanvasUp;
-        PreviewMouseWheel += Wheel;
-        // Loaded直後はスクロールバーの表示状態によってViewportサイズが
-        // まだ確定していない場合がある。サイズ確定後に枠の中心へ合わせる。
-        Loaded += (_, _) => QueueFrameAlignment();
-        _scroll.SizeChanged += (_, _) => QueueFrameAlignment();
+        return overlay;
     }
 
-    private void QueueFrameAlignment()
+    private DockPanel BuildFooter()
     {
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        var footer = new DockPanel { LastChildFill = true, Margin = new Thickness(12), Height = 44 };
+        DockPanel.SetDock(footer, Dock.Bottom);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(MakeButton("縮小", 72, () => ZoomBy(1 / CropMath.WheelStep)));
+        buttons.Children.Add(MakeButton("拡大", 72, () => ZoomBy(CropMath.WheelStep)));
+        buttons.Children.Add(MakeButton("位置をリセット", 112, ResetImagePosition));
+        buttons.Children.Add(MakeButton("キャンセル", 92, () => DialogResult = false));
+        var ok = MakeButton("OK", 92, () => { SelectedCrop = GetCrop().ToInt32Rect(); DialogResult = true; });
+        ok.IsDefault = true;
+        ok.Style = (Style)Application.Current.FindResource("PrimaryButton");
+        buttons.Children.Add(ok);
+        DockPanel.SetDock(buttons, Dock.Right);
+        footer.Children.Add(buttons);
+        footer.Children.Add(new TextBlock
         {
-            if (!_scroll.IsLoaded) return;
-            _scroll.UpdateLayout();
-            var horizontal = Math.Max(0, _frameLeft + _frameWidth / 2 - _scroll.ViewportWidth / 2);
-            var vertical = Math.Max(0, _frameTop + _frameHeight / 2 - _scroll.ViewportHeight / 2);
-            _scroll.ScrollToHorizontalOffset(horizontal);
-            _scroll.ScrollToVerticalOffset(vertical);
-        }));
+            Text = "画像をドラッグして移動、ホイールまたはボタンで拡大・縮小します。",
+            Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        return footer;
     }
 
-    private Int32Rect TopLeftCrop()
+    private static Button MakeButton(string text, double minWidth, Action onClick)
     {
-        var ratio = _frameWidth / _frameHeight;
-        var sourceRatio = (double)_source.PixelWidth / _source.PixelHeight;
-        if (sourceRatio > ratio)
-        {
-            var width = Math.Max(1, (int)Math.Round(_source.PixelHeight * ratio));
-            return new Int32Rect(0, 0, width, _source.PixelHeight);
-        }
-        var height = Math.Max(1, (int)Math.Round(_source.PixelWidth / ratio));
-        return new Int32Rect(0, 0, _source.PixelWidth, height);
+        var button = new Button { Content = text, MinWidth = minWidth, Margin = new Thickness(6, 0, 0, 0) };
+        button.Click += (_, _) => onClick();
+        return button;
     }
+
+    // ---- 画像の移動と拡大縮小 ----
+
+    private PixelRect TopLeftCrop() =>
+        CropMath.TopLeftCrop(_source.PixelWidth, _source.PixelHeight, _frameWidth, _frameHeight);
 
     private void ResetImagePosition()
     {
-        var crop = TopLeftCrop();
-        _scale = Math.Max(_frameWidth / crop.Width, _frameHeight / crop.Height);
-        _imageLeft = _frameLeft;
-        _imageTop = _frameTop;
+        _scale = CropMath.ScaleFor(TopLeftCrop(), _frameWidth, _frameHeight);
+        _imageLeft = 0;
+        _imageTop = 0;
+        ApplyScale();
+        UpdateImage();
+    }
+
+    private void ApplyScale()
+    {
         _image.Width = _source.PixelWidth * _scale;
         _image.Height = _source.PixelHeight * _scale;
-        UpdateImage();
     }
 
-    private static Int32Rect Normalize(Int32Rect r, int w, int h)
+    private void DragStart(object sender, MouseButtonEventArgs e)
     {
-        var x = Math.Clamp(r.X, 0, w - 1);
-        var y = Math.Clamp(r.Y, 0, h - 1);
-        return new Int32Rect(x, y, Math.Clamp(r.Width, 1, w - x), Math.Clamp(r.Height, 1, h - y));
+        _dragging = true;
+        _dragStart = e.GetPosition(_editorArea);
+        _dragLeft = _imageLeft;
+        _dragTop = _imageTop;
+        _editorArea.CaptureMouse();
+        e.Handled = true;
     }
 
-    private void AddShade(double left, double top, double width, double height)
-    {
-        if (width <= 0 || height <= 0) return;
-        var rect = new Rectangle
-        {
-            Width = width, Height = height,
-            Fill = new SolidColorBrush(Color.FromArgb(155, 0, 0, 0)),
-            IsHitTestVisible = false
-        };
-        Canvas.SetLeft(rect, left); Canvas.SetTop(rect, top);
-        Panel.SetZIndex(rect, 10); _canvas.Children.Add(rect);
-    }
-
-    private void CanvasDown(object sender, MouseButtonEventArgs e)
-    {
-        _dragging = true; _dragPoint = e.GetPosition(_canvas);
-        _dragLeft = _imageLeft; _dragTop = _imageTop;
-        _canvas.CaptureMouse(); e.Handled = true;
-    }
-
-    private void CanvasMove(object sender, MouseEventArgs e)
+    private void DragMove(object sender, MouseEventArgs e)
     {
         if (!_dragging || e.LeftButton != MouseButtonState.Pressed) return;
-        var p = e.GetPosition(_canvas);
-        _imageLeft = _dragLeft + p.X - _dragPoint.X;
-        _imageTop = _dragTop + p.Y - _dragPoint.Y;
+        var p = e.GetPosition(_editorArea);
+        _imageLeft = _dragLeft + p.X - _dragStart.X;
+        _imageTop = _dragTop + p.Y - _dragStart.Y;
         UpdateImage();
     }
 
-    private void CanvasUp(object sender, MouseButtonEventArgs e)
+    private void DragEnd(object sender, MouseButtonEventArgs e)
     {
-        _dragging = false; _canvas.ReleaseMouseCapture();
+        _dragging = false;
+        _editorArea.ReleaseMouseCapture();
     }
 
     private void Wheel(object sender, MouseWheelEventArgs e)
     {
-        // 拡大縮小の基準はマウス位置ではなく白枠の中心に固定する。
-        // これにより、操作中にトリミング対象が枠内で不必要に移動しない。
-        var anchor = new Point(_frameLeft + _frameWidth / 2, _frameTop + _frameHeight / 2);
-        var min = Math.Max(_frameWidth / _source.PixelWidth, _frameHeight / _source.PixelHeight);
-        var next = Math.Clamp(_scale * (e.Delta > 0 ? 1.12 : 1 / 1.12), min, min * 30);
-        if (Math.Abs(next - _scale) < 0.000001) return;
-        var sx = (anchor.X - _imageLeft) / _scale;
-        var sy = (anchor.Y - _imageTop) / _scale;
-        _scale = next;
-        _imageLeft = anchor.X - sx * _scale;
-        _imageTop = anchor.Y - sy * _scale;
-        _image.Width = _source.PixelWidth * _scale;
-        _image.Height = _source.PixelHeight * _scale;
-        UpdateImage(); e.Handled = true;
+        ZoomBy(e.Delta > 0 ? CropMath.WheelStep : 1 / CropMath.WheelStep);
+        e.Handled = true;
     }
 
+    // 拡大縮小の基準は白枠の中心。操作中にトリミング対象が枠内で不必要に動かない。
+    private void ZoomBy(double step)
+    {
+        var min = CropMath.MinScale(_source.PixelWidth, _source.PixelHeight, _frameWidth, _frameHeight);
+        var next = Math.Clamp(_scale * step, min, min * CropMath.MaxZoomFactor);
+        if (Math.Abs(next - _scale) < 0.000001) return;
+        var anchorX = _frameWidth / 2;
+        var anchorY = _frameHeight / 2;
+        var sx = (anchorX - _imageLeft) / _scale;
+        var sy = (anchorY - _imageTop) / _scale;
+        _scale = next;
+        _imageLeft = anchorX - sx * _scale;
+        _imageTop = anchorY - sy * _scale;
+        ApplyScale();
+        UpdateImage();
+    }
+
+    // 白枠が画像の外へ出ないよう、画像位置を制限して反映する。
     private void UpdateImage()
     {
-        // トリミング枠が画像の外へ出ないよう、画像位置を制限する。
-        // 浮動小数点の丸め誤差で画像寸法が枠より極小量小さくなる場合がある。
-        // その場合も Clamp の最小値が最大値を超えないよう、境界を正規化する。
-        var minLeft = Math.Min(_frameLeft, _frameLeft + _frameWidth - _image.Width);
-        var maxLeft = _frameLeft;
-        var minTop = Math.Min(_frameTop, _frameTop + _frameHeight - _image.Height);
-        var maxTop = _frameTop;
-        _imageLeft = Math.Clamp(_imageLeft, minLeft, maxLeft);
-        _imageTop = Math.Clamp(_imageTop, minTop, maxTop);
+        _imageLeft = CropMath.ClampImagePosition(_imageLeft, 0, _frameWidth, _image.Width);
+        _imageTop = CropMath.ClampImagePosition(_imageTop, 0, _frameHeight, _image.Height);
         Canvas.SetLeft(_image, _imageLeft);
         Canvas.SetTop(_image, _imageTop);
     }
 
-    private Int32Rect? GetCrop()
-    {
-        var x = (_frameLeft - _imageLeft) / _scale;
-        var y = (_frameTop - _imageTop) / _scale;
-        var w = _frameWidth / _scale;
-        var h = _frameHeight / _scale;
-        var left = Math.Clamp((int)Math.Floor(x), 0, _source.PixelWidth - 1);
-        var top = Math.Clamp((int)Math.Floor(y), 0, _source.PixelHeight - 1);
-        var right = Math.Clamp((int)Math.Ceiling(x + w), left + 1, _source.PixelWidth);
-        var bottom = Math.Clamp((int)Math.Ceiling(y + h), top + 1, _source.PixelHeight);
-        var cw = right - left; var ch = bottom - top;
-        var ratio = _frameWidth / _frameHeight;
-        if ((double)cw / ch > ratio) cw = Math.Max(1, (int)Math.Floor(ch * ratio));
-        else ch = Math.Max(1, (int)Math.Floor(cw / ratio));
-        cw = Math.Min(cw, _source.PixelWidth - left);
-        ch = Math.Min(ch, _source.PixelHeight - top);
-        return new Int32Rect(left, top, Math.Max(1, cw), Math.Max(1, ch));
-    }
+    private PixelRect GetCrop() =>
+        CropMath.FromView(_source.PixelWidth, _source.PixelHeight, _frameWidth, _frameHeight,
+            _scale, -_imageLeft, -_imageTop);
 }

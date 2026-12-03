@@ -8,4 +8,7 @@
     <RootNamespace>Pmemo.App</RootNamespace>
     <AssemblyName>Pmemo</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Pmemo.Core\Pmemo.Core.csproj" />
+  </ItemGroup>
 </Project>
