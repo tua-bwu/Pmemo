@@ -3,10 +3,10 @@
 // フォント一覧は FontCatalog、保存形式との変換は RichTextCodec が担当する。
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using Pmemo.Core;
 using Pmemo.Core.History;
 using Pmemo.Core.Models;
@@ -25,12 +25,31 @@ public partial class TextEditorWindow : Window
         ("オレンジ", Brushes.Orange), ("白", Brushes.White)
     ];
 
+    // Word 2003 と同じ並びの標準色パレット（8列×5行）
+    private static readonly (string Name, string Hex)[] Palette =
+    [
+        ("黒", "#000000"), ("茶", "#993300"), ("オリーブ", "#333300"), ("濃い緑", "#003300"),
+        ("濃い青緑", "#003366"), ("濃い青", "#000080"), ("インディゴ", "#333399"), ("灰色-80%", "#333333"),
+        ("濃い赤", "#800000"), ("オレンジ", "#FF6600"), ("濃い黄", "#808000"), ("緑", "#008000"),
+        ("青緑", "#008080"), ("青", "#0000FF"), ("青灰色", "#666699"), ("灰色-50%", "#808080"),
+        ("赤", "#FF0000"), ("薄いオレンジ", "#FF9900"), ("ライム", "#99CC00"), ("海緑", "#339966"),
+        ("水色", "#33CCCC"), ("薄い青", "#3366FF"), ("紫", "#800080"), ("灰色-40%", "#969696"),
+        ("ピンク", "#FF00FF"), ("ゴールド", "#FFCC00"), ("黄", "#FFFF00"), ("明るい緑", "#00FF00"),
+        ("ターコイズ", "#00FFFF"), ("スカイブルー", "#00CCFF"), ("暗い赤紫", "#993366"), ("灰色-25%", "#C0C0C0"),
+        ("ローズ", "#FF99CC"), ("黄褐色", "#FFCC99"), ("薄い黄", "#FFFF99"), ("薄い緑", "#CCFFCC"),
+        ("薄いターコイズ", "#CCFFFF"), ("淡い青", "#99CCFF"), ("ラベンダー", "#CC99FF"), ("白", "#FFFFFF")
+    ];
+
     private readonly IReadOnlyList<FontItem> _fonts = FontCatalog.All;
     private readonly UndoManager _history;
     private readonly BlockModel _block;
     private readonly int _initialHistoryCount;
     private readonly int _initialCaretOffset;
     private Brush _textColor = Brushes.Black;
+    private Popup? _palette;
+    // 選択範囲がない状態で書式を指定したとき、その位置を覚える。
+    // その間は、ツールバーの表示をカーソル位置の現在の書式で上書きしない（これから入力する文字の書式を表示し続ける）。
+    private TextPointer? _pendingAt;
     private bool _restoring;
     private string _lastXaml;
     private string _lastText;
@@ -68,6 +87,8 @@ public partial class TextEditorWindow : Window
     private void WireFontControls()
     {
         HookCombo(FontPicker, ApplyFont);
+        // 名前欄をクリックしただけで、▼ボタンと同じく一覧を開く
+        FontPicker.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(OpenFontListOnClick), true);
         HookCombo(SizePicker, ApplyTypedSize);
         GrowButton.Click += (_, _) => StepSize(true);
         ShrinkButton.Click += (_, _) => StepSize(false);
@@ -83,7 +104,7 @@ public partial class TextEditorWindow : Window
     private void WireColorControls()
     {
         ColorButton.Click += (_, _) => Apply(TextElement.ForegroundProperty, _textColor);
-        ColorMenuButton.Click += (_, _) => ShowColorMenu();
+        ColorMenuButton.Click += (_, _) => ShowColorPalette();
     }
 
     private void WireEditor()
@@ -192,7 +213,7 @@ public partial class TextEditorWindow : Window
         Editor.Focus();
         Editor.Selection.ApplyPropertyValue(property, value);
         CaptureEditStep();
-        SyncToolbar();
+        AfterFormatting();
     }
 
     private void Execute(RoutedUICommand command)
@@ -200,6 +221,13 @@ public partial class TextEditorWindow : Window
         Editor.Focus();
         command.Execute(null, Editor);
         CaptureEditStep();
+        AfterFormatting();
+    }
+
+    // 書式を指定した後の表示更新。選択範囲がなければ、これから入力する文字の書式として扱う。
+    private void AfterFormatting()
+    {
+        _pendingAt = Editor.Selection.IsEmpty ? Editor.CaretPosition : null;
         SyncToolbar();
     }
 
@@ -216,8 +244,12 @@ public partial class TextEditorWindow : Window
             ApplySize(points);
     }
 
-    private void ApplySize(double points) =>
-        Apply(TextElement.FontSizeProperty, Units.PointsToDip(Math.Clamp(points, 1, 200)));
+    private void ApplySize(double points)
+    {
+        points = Math.Clamp(points, 1, 200);
+        Apply(TextElement.FontSizeProperty, Units.PointsToDip(points));
+        SizePicker.Text = points.ToString("0.##");
+    }
 
     private void StepSize(bool larger)
     {
@@ -229,59 +261,88 @@ public partial class TextEditorWindow : Window
         ApplySize(next);
     }
 
-    private void ShowColorMenu()
+    // 名前欄（文字入力部分）をクリックしたとき、一覧を開く。▼ボタンは通常の動作に任せる。
+    private void OpenFontListOnClick(object sender, MouseButtonEventArgs e)
     {
-        // ContextMenuにフォーカスが移る前の選択範囲を保持する
-        var selectionStart = Editor.Selection.Start;
-        var selectionEnd = Editor.Selection.End;
-        var caret = Editor.CaretPosition;
-        var menu = new ContextMenu
-        {
-            PlacementTarget = ColorMenuButton,
-            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom
-        };
-        foreach (var (name, brush) in TextColors)
-        {
-            var entry = new MenuItem
-            {
-                Header = name,
-                Icon = new Rectangle { Width = 14, Height = 14, Fill = brush, Stroke = Brushes.Gray, StrokeThickness = 1 }
-            };
-            entry.Click += (_, _) => ApplyTextColor(brush, selectionStart, selectionEnd, caret);
-            menu.Items.Add(entry);
-        }
-        menu.IsOpen = true;
+        if (FontPicker.IsDropDownOpen || e.OriginalSource is not DependencyObject source) return;
+        for (var node = source; node is not null && !ReferenceEquals(node, FontPicker); node = VisualTreeHelper.GetParent(node))
+            if (node is ToggleButton) return;
+        FontPicker.IsDropDownOpen = true;
     }
 
-    private void ApplyTextColor(Brush brush, TextPointer selectionStart, TextPointer selectionEnd, TextPointer caret)
+    // 色の選択。ポップアップはフォーカスを奪わないので、文章の選択範囲はそのまま保たれる。
+    private void ShowColorPalette()
     {
+        _palette ??= BuildPalette();
+        _palette.IsOpen = true;
+    }
+
+    private Popup BuildPalette()
+    {
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 8 };
+        foreach (var (name, hex) in Palette)
+            grid.Children.Add(CreateSwatch(name, (Color)ColorConverter.ConvertFromString(hex)));
+
+        var automatic = new Border
+        {
+            Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(1, 1, 1, 4), Cursor = Cursors.Hand,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent,
+            Child = new TextBlock { Text = "自動（黒）" }
+        };
+        automatic.MouseEnter += (_, _) => automatic.BorderBrush = Brushes.DimGray;
+        automatic.MouseLeave += (_, _) => automatic.BorderBrush = Brushes.Transparent;
+        automatic.MouseLeftButtonUp += (_, _) => ChooseColor(Brushes.Black);
+
+        var panel = new StackPanel();
+        panel.Children.Add(automatic);
+        panel.Children.Add(grid);
+        var popup = new Popup
+        {
+            PlacementTarget = ColorMenuButton,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            Child = new Border
+            {
+                Background = Brushes.White, Padding = new Thickness(6),
+                BorderBrush = (Brush)FindResource("LineBrush"), BorderThickness = new Thickness(1),
+                Child = panel
+            }
+        };
+        return popup;
+    }
+
+    private Border CreateSwatch(string name, Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        var swatch = new Border
+        {
+            Width = 22, Height = 22, Margin = new Thickness(1), Background = brush, ToolTip = name,
+            BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Cursor = Cursors.Hand
+        };
+        swatch.MouseEnter += (_, _) => swatch.BorderBrush = Brushes.Black;
+        swatch.MouseLeave += (_, _) => swatch.BorderBrush = Brushes.Gray;
+        swatch.MouseLeftButtonUp += (_, _) => ChooseColor(brush);
+        return swatch;
+    }
+
+    private void ChooseColor(Brush brush)
+    {
+        if (_palette is not null) _palette.IsOpen = false;
+        // ボタンの色表示は「最後に選んだ色」。カーソル位置の文字の色には連動しない（Word と同じ）
         _textColor = brush;
         ColorBar.Fill = brush;
-
-        Editor.Focus();
-        Editor.Selection.Select(selectionStart, selectionEnd);
-        if (selectionStart.CompareTo(selectionEnd) == 0)
-        {
-            // 選択範囲がない場合は、以後入力する文字の色を変更する
-            Editor.CaretPosition = caret;
-            Editor.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, brush);
-        }
-        else
-        {
-            new TextRange(selectionStart, selectionEnd).ApplyPropertyValue(TextElement.ForegroundProperty, brush);
-        }
-        CaptureEditStep();
-        SyncToolbar();
+        Apply(TextElement.ForegroundProperty, brush);
     }
 
     // カーソル位置・選択範囲の書式を、ツールバーの表示に反映する
     private void SyncToolbar()
     {
         var selection = Editor.Selection;
-        if (selection.GetPropertyValue(TextElement.ForegroundProperty) is Brush selectedBrush)
+        if (_pendingAt is not null)
         {
-            _textColor = selectedBrush;
-            ColorBar.Fill = selectedBrush;
+            if (selection.IsEmpty && Editor.CaretPosition.CompareTo(_pendingAt) == 0) return;
+            _pendingAt = null;
         }
 
         var family = selection.GetPropertyValue(TextElement.FontFamilyProperty) as FontFamily;
