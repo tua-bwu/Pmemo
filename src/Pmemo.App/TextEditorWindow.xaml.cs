@@ -50,6 +50,8 @@ public partial class TextEditorWindow : Window
     // 選択範囲がない状態で書式を指定したとき、その位置を覚える。
     // その間は、ツールバーの表示をカーソル位置の現在の書式で上書きしない（これから入力する文字の書式を表示し続ける）。
     private TextPointer? _pendingAt;
+    // 上記の間に指定した書式。次の入力の直前に、カーソル位置へ改めて設定する。
+    private readonly Dictionary<DependencyProperty, object?> _pending = new();
     private bool _restoring;
     private string _lastXaml;
     private string _lastText;
@@ -96,9 +98,12 @@ public partial class TextEditorWindow : Window
 
     private void WireStyleButtons()
     {
-        BoldButton.Click += (_, _) => Execute(EditingCommands.ToggleBold);
-        ItalicButton.Click += (_, _) => Execute(EditingCommands.ToggleItalic);
-        UnderlineButton.Click += (_, _) => Execute(EditingCommands.ToggleUnderline);
+        BoldButton.Click += (_, _) => Execute(EditingCommands.ToggleBold,
+            TextElement.FontWeightProperty, BoldButton, FontWeights.Bold, FontWeights.Normal);
+        ItalicButton.Click += (_, _) => Execute(EditingCommands.ToggleItalic,
+            TextElement.FontStyleProperty, ItalicButton, FontStyles.Italic, FontStyles.Normal);
+        UnderlineButton.Click += (_, _) => Execute(EditingCommands.ToggleUnderline,
+            Inline.TextDecorationsProperty, UnderlineButton, TextDecorations.Underline, new TextDecorationCollection());
     }
 
     private void WireColorControls()
@@ -111,6 +116,7 @@ public partial class TextEditorWindow : Window
     {
         Editor.PreviewKeyDown += (_, e) =>
         {
+            ReapplyPendingFormat();
             if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Z or Key.Y)
             {
                 StepHistory(undo: e.Key == Key.Z);
@@ -211,23 +217,39 @@ public partial class TextEditorWindow : Window
     private void Apply(DependencyProperty property, object? value)
     {
         Editor.Focus();
+        var collapsed = Editor.Selection.IsEmpty;
         Editor.Selection.ApplyPropertyValue(property, value);
+        if (collapsed) _pending[property] = value;
         CaptureEditStep();
         AfterFormatting();
     }
 
-    private void Execute(RoutedUICommand command)
+    private void Execute(RoutedUICommand command, DependencyProperty property, ToggleButton button, object on, object off)
     {
         Editor.Focus();
+        var collapsed = Editor.Selection.IsEmpty;
         command.Execute(null, Editor);
+        // ボタンはクリック時点で切り替わっている。その状態を、これから入力する文字の書式として覚える
+        if (collapsed) _pending[property] = button.IsChecked == true ? on : off;
         CaptureEditStep();
         AfterFormatting();
+    }
+
+    // 選択範囲なしで指定した書式は、WPF内部の「次の入力用の書式」に頼ると失われることがあるため、
+    // 次のキー入力（日本語入力の開始を含む）の直前に、カーソル位置へ改めて設定する。
+    private void ReapplyPendingFormat()
+    {
+        if (_pendingAt is null || _pending.Count == 0 || !Editor.Selection.IsEmpty) return;
+        if (Editor.CaretPosition.CompareTo(_pendingAt) != 0) return;
+        foreach (var (property, value) in _pending)
+            Editor.Selection.ApplyPropertyValue(property, value);
     }
 
     // 書式を指定した後の表示更新。選択範囲がなければ、これから入力する文字の書式として扱う。
     private void AfterFormatting()
     {
         _pendingAt = Editor.Selection.IsEmpty ? Editor.CaretPosition : null;
+        if (_pendingAt is null) _pending.Clear();
         SyncToolbar();
     }
 
@@ -343,6 +365,7 @@ public partial class TextEditorWindow : Window
         {
             if (selection.IsEmpty && Editor.CaretPosition.CompareTo(_pendingAt) == 0) return;
             _pendingAt = null;
+            _pending.Clear();
         }
 
         var family = selection.GetPropertyValue(TextElement.FontFamilyProperty) as FontFamily;
