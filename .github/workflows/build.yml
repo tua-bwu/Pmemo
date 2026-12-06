@@ -2,7 +2,7 @@ name: Windows build and package
 
 on:
   push:
-    branches: [ main, TEST, restructure, text-toolbar ]
+    branches: [ main, TEST, restructure, text-toolbar, move-fix ]
   pull_request:
     branches: [ main ]
 

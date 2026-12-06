@@ -38,6 +38,41 @@ public class PageLayoutTests
     }
 
     [Fact]
+    public void MoveBlock_PushesTwoNeighborsSideBySide()
+    {
+        var a = Block(0, 0);
+        var b = Block(100, 0, 100, 60);
+        var c = Block(100, 60, 100, 60);
+        new PageLayout([a, b, c], 1000, 1000).MoveBlock(a, 50, 0);
+        Assert.Equal(50, a.X);
+        Assert.Equal(150, b.X);
+        Assert.Equal(150, c.X);
+    }
+
+    [Fact]
+    public void MoveBlock_PushesChainOfNeighbors()
+    {
+        var a = Block(0, 0);
+        var b = Block(100, 0);
+        var c = Block(200, 0);
+        new PageLayout([a, b, c], 1000, 1000).MoveBlock(a, 50, 0);
+        Assert.Equal(150, b.X);
+        Assert.Equal(250, c.X);
+    }
+
+    [Fact]
+    public void MoveBlock_SlidesAlongWallWhenOneAxisIsBlocked()
+    {
+        var a = Block(0, 0);
+        var b = Block(100, 0);
+        // 横は押し出せない（紙面の幅が足りない）が、縦には動ける
+        new PageLayout([a, b], 200, 1000).MoveBlock(a, 50, 300);
+        Assert.Equal(0, a.X);
+        Assert.Equal(300, a.Y);
+        Assert.Equal(100, b.X);
+    }
+
+    [Fact]
     public void MoveBlock_KeepsBlockInsidePage()
     {
         var a = Block(0, 0);

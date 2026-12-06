@@ -43,8 +43,8 @@ public class DocumentEditorTests
     public void RecordMove_IsIgnoredWhenBlockDidNotMove()
     {
         var editor = new DocumentEditor();
-        var block = Block(10, 10);
-        editor.RecordMove(block, new PagePoint(10, 10));
+        editor.Document.Blocks.Add(Block(10, 10));
+        editor.RecordMove(editor.SnapshotPositions());
         Assert.Equal(0, editor.History.UndoCount);
     }
 
@@ -53,12 +53,19 @@ public class DocumentEditorTests
     {
         var editor = new DocumentEditor();
         var block = Block(10, 10);
+        var neighbor = Block(200, 10);
+        editor.Document.Blocks.Add(block);
+        editor.Document.Blocks.Add(neighbor);
+        var before = editor.SnapshotPositions();
+        neighbor.X = 260; // 押し出された相手も一緒に元へ戻る
         block.X = 50;
-        editor.RecordMove(block, new PagePoint(10, 10));
+        editor.RecordMove(before);
         editor.Undo();
         Assert.Equal(10, block.X);
+        Assert.Equal(200, neighbor.X);
         editor.Redo();
         Assert.Equal(50, block.X);
+        Assert.Equal(260, neighbor.X);
     }
 
     [Fact]

@@ -14,6 +14,7 @@ public partial class MainWindow
 {
     private Point _dragStart;
     private Point _blockStart;
+    private Dictionary<Guid, PagePoint>? _positionsBeforeDrag;
     private Guid? _dragId;
     private PageSize? _resizeStart;
 
@@ -34,6 +35,7 @@ public partial class MainWindow
         _dragId = id;
         _dragStart = e.GetPosition(PageCanvas);
         _blockStart = new Point(block.X, block.Y);
+        _positionsBeforeDrag = _editor.SnapshotPositions();
         element.CaptureMouse();
         e.Handled = true;
     }
@@ -57,8 +59,8 @@ public partial class MainWindow
 
     private void Block_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (_dragId is Guid id)
-            _editor.RecordMove(FindBlock(id), new PagePoint(_blockStart.X, _blockStart.Y));
+        if (_positionsBeforeDrag is not null) _editor.RecordMove(_positionsBeforeDrag);
+        _positionsBeforeDrag = null;
         _dragId = null;
         if (sender is UIElement element) element.ReleaseMouseCapture();
     }

@@ -98,30 +98,26 @@ public sealed class PageLayout
     }
 
     /// <summary>
-    /// ドラッグ中の移動。重なる相手は同じ方向に押し出す。
-    /// 紙面の端などで押し出せない場合は、全オブジェクトを元の位置に戻す。
+    /// ドラッグ中の移動。重なる相手は同じ方向に押し出す（連なっていれば順に押し出す）。
+    /// 横と縦は別々に試す。押し出せない方向（紙面の端など）はその軸だけ取りやめ、もう一方の軸は動けるので、
+    /// 端に当たっても壁に沿って滑るように動く。
     /// </summary>
     public void MoveBlock(BlockModel block, double wantedX, double wantedY)
     {
         wantedX = Math.Clamp(wantedX, 0, Math.Max(0, PageWidth - block.Width));
         wantedY = Math.Clamp(wantedY, 0, Math.Max(0, PageHeight - block.Height));
-        var dx = wantedX - block.X;
-        var dy = wantedY - block.Y;
-        if (Math.Abs(dx) < Epsilon && Math.Abs(dy) < Epsilon) return;
+        TryMoveAxis(block, wantedX - block.X, horizontal: true);
+        TryMoveAxis(block, wantedY - block.Y, horizontal: false);
+    }
 
+    // 1軸分の移動。押し出しに失敗したら、その軸の移動だけを元に戻す。
+    private void TryMoveAxis(BlockModel block, double delta, bool horizontal)
+    {
+        if (Math.Abs(delta) < Epsilon) return;
         var original = _blocks.ToDictionary(b => b.Id, b => new PagePoint(b.X, b.Y));
-        var moved = true;
-        if (Math.Abs(dx) >= Epsilon)
-        {
-            block.X += dx;
-            moved = Push(block, dx, horizontal: true, new HashSet<Guid> { block.Id });
-        }
-        if (moved && Math.Abs(dy) >= Epsilon)
-        {
-            block.Y += dy;
-            moved = Push(block, dy, horizontal: false, new HashSet<Guid> { block.Id });
-        }
-        if (moved) return;
+        if (horizontal) block.X += delta;
+        else block.Y += delta;
+        if (Push(block, Math.Sign(delta), horizontal)) return;
 
         foreach (var item in _blocks)
         {
@@ -152,35 +148,32 @@ public sealed class PageLayout
         }
     }
 
-    // 1軸ずつ処理し、押し出し対象を同じ軸・同じ方向に限定する。
-    // 斜めドラッグでも横移動と縦移動を分離するため、別方向への飛びを防ぐ。
-    private bool Push(BlockModel moving, double delta, bool horizontal, HashSet<Guid> visited)
+    // moving と重なる相手を、移動方向へ重ならなくなるまで押し出す。押し出された相手がさらに別の相手と
+    // 重なれば、それも続けて押し出す。押し出しは常に同じ向きに進むので、必ず終わる。
+    // 紙面の外へ出る相手がいれば false（呼び出し側で元に戻す）。
+    private bool Push(BlockModel mover, int direction, bool horizontal)
     {
-        if (Math.Abs(delta) < Epsilon) return true;
-        var direction = Math.Sign(delta);
-        var blockers = _blocks
-            .Where(other => other.Id != moving.Id && Overlap(moving, other))
-            .OrderBy(other => horizontal
-                ? direction > 0 ? other.X : -other.X
-                : direction > 0 ? other.Y : -other.Y)
-            .ToList();
-
-        foreach (var other in blockers)
+        var pending = new Stack<BlockModel>();
+        pending.Push(mover);
+        while (pending.Count > 0)
         {
-            if (!visited.Add(other.Id)) return false;
-            var push = horizontal
-                ? direction > 0 ? moving.X + moving.Width - other.X : moving.X - (other.X + other.Width)
-                : direction > 0 ? moving.Y + moving.Height - other.Y : moving.Y - (other.Y + other.Height);
-            if (horizontal) other.X += push;
-            else other.Y += push;
+            var current = pending.Pop();
+            var blockers = _blocks
+                .Where(other => other.Id != current.Id && other.Id != mover.Id && Overlap(current, other))
+                .ToList();
+            foreach (var other in blockers)
+            {
+                if (horizontal)
+                    other.X = direction > 0 ? current.X + current.Width : current.X - other.Width;
+                else
+                    other.Y = direction > 0 ? current.Y + current.Height : current.Y - other.Height;
 
-            if (other.X < 0 || other.Y < 0 ||
-                other.X + other.Width > PageWidth ||
-                other.Y + other.Height > PageHeight)
-                return false;
-
-            if (!Push(other, push, horizontal, visited))
-                return false;
+                if (other.X < -Epsilon || other.Y < -Epsilon ||
+                    other.X + other.Width > PageWidth + Epsilon ||
+                    other.Y + other.Height > PageHeight + Epsilon)
+                    return false;
+                pending.Push(other);
+            }
         }
         return true;
     }

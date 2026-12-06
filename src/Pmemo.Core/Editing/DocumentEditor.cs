@@ -51,14 +51,18 @@ public sealed class DocumentEditor
             EstimateBytes(block)));
     }
 
-    /// <summary>移動が終わったときに呼ぶ。動いていなければ記録しない。</summary>
-    public void RecordMove(BlockModel block, PagePoint before)
+    /// <summary>
+    /// 移動が終わったときに呼ぶ。before は移動を始める前の SnapshotPositions()。
+    /// 押し出された他のオブジェクトの位置も含めて1回の操作として記録する。動いていなければ記録しない。
+    /// </summary>
+    public void RecordMove(IReadOnlyDictionary<Guid, PagePoint> before)
     {
-        var after = new PagePoint(block.X, block.Y);
-        if (before == after) return;
+        var after = SnapshotPositions();
+        if (before.Count == after.Count && before.All(pair => after.TryGetValue(pair.Key, out var point) && point == pair.Value))
+            return;
         History.Record(new DelegateCommand("配置を移動",
-            () => SetPosition(block, before),
-            () => SetPosition(block, after)));
+            () => SetPositions(before),
+            () => SetPositions(after)));
     }
 
     /// <summary>サイズ変更が終わったときに呼ぶ。変わっていなければ記録しない。</summary>
@@ -93,12 +97,20 @@ public sealed class DocumentEditor
             () => ApplyLayout(orientation, afterPositions)));
     }
 
-    private Dictionary<Guid, PagePoint> SnapshotPositions() =>
+    /// <summary>全オブジェクトの現在位置。移動の前後比較と、元に戻す用。</summary>
+    public Dictionary<Guid, PagePoint> SnapshotPositions() =>
         Document.Blocks.ToDictionary(b => b.Id, b => new PagePoint(b.X, b.Y));
 
     private void ApplyLayout(PageOrientation orientation, Dictionary<Guid, PagePoint> positions)
     {
         Document.Orientation = orientation;
+        foreach (var block in Document.Blocks)
+            if (positions.TryGetValue(block.Id, out var position))
+                SetPosition(block, position);
+    }
+
+    private void SetPositions(IReadOnlyDictionary<Guid, PagePoint> positions)
+    {
         foreach (var block in Document.Blocks)
             if (positions.TryGetValue(block.Id, out var position))
                 SetPosition(block, position);
