@@ -45,6 +45,20 @@ public sealed class UndoManager
         TrimHistory();
     }
 
+    /// <summary>直近に記録した（まだ元に戻していない）操作。</summary>
+    public IUndoableCommand? LastCommand => _undo.Last?.Value;
+
+    /// <summary>直近の操作を、まとめ直した操作に置き換える（連続入力を1回の操作にするため）。</summary>
+    public void ReplaceLast(IUndoableCommand command)
+    {
+        if (_undo.Last is null) { Record(command); return; }
+        _historyBytes -= _undo.Last.Value.EstimatedBytes;
+        _undo.RemoveLast();
+        _undo.AddLast(command);
+        _historyBytes += command.EstimatedBytes;
+        TrimHistory();
+    }
+
     public int UndoCount => _undo.Count;
     public int RedoCount => _redo.Count;
 
